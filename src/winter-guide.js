@@ -9,7 +9,7 @@ const instructions=[
   ['点亮树顶星','两只手同时张开，掌心朝向镜头，保持约半秒。'],
   ['点亮串灯','用一只手伸出食指，再画一个小弧，点亮串灯。'],
   ['散开礼物','用一只手，五指分开，掌心朝向镜头，停留片刻让树化成星河。'],
-  ['唤来雪橇','双手比心唤来雪橇。食指指向礼物，轻弯一下拆信。握紧拳或五指分开，停半秒收放树。']
+  ['唤来雪橇','双手比心唤来雪橇。握拳收树，五指分开散礼物。四指并拢再转腕，翻转半圈。']
 ];
 const durations=[2.45,4.15,5.61,7.94,2.86,1.2];
 const pack=new Map();let assetsReady;
@@ -102,7 +102,7 @@ export function createGuide(fx,extra){
     $('#gesture-step').textContent=i===6?'冬夜已点亮':('第 '+(i+1)+' 幕 / 6');
     $('#gesture-title').textContent=i===6?'圣诞快乐':instructions[i][0];
     $('#instruction').textContent=showingTransition?['流星落入冰湖，涟漪中长出一株树苗。','星尘凝成树冠，礼物在冰面上等着你。','树顶星亮了，小鸟从天边飞来，两两结伴送礼。','灯带一圈圈亮起，小鸟正把礼物送上树梢。','小鸟展翅，树化成星河。食指对准一份礼物，光标亮起后轻点一下。'][i]:
-      i===6?'食指轻弯拆信，转腕翻转半圈。握紧拳收树，五指分开再散开，两种动作都停半秒。':instructions[i][1];
+      i===6?'握拳收树，五指分开散礼物，各停半秒。四指并拢再转腕翻转半圈。食指轻弯拆信。':instructions[i][1];
     $('#cue-icon').textContent=['✊ → 🖐','🖐　☝ ↻','🖐　🖐','☝ ↻','🖐','🫶','✧'][i];
     dots.forEach((d,n)=>{d.className=n<i?'done':n===i?'current':''});
     $('#next').hidden=step===6;$('#next').disabled=paused||clock<gate;
@@ -236,15 +236,11 @@ export function createGuide(fx,extra){
       if(!studio.modal())setStatus('食指轻弯或往前点一下，打开礼物。');
       return;
     }
-    // A turning palm must stay in rotation mode until the wrist is neutral.
-    const turning=step>=2&&(step>=5||clock>=gate)&&wrist.update(single,t);
+    // Resolve tree commands before rotation, even during a wrist lock.
     if(step>=5){
-      if(turning){
-        treeHold.guard(t,.26,true);holdAt=null;confidence(0);setStatus('转腕中 · 手腕回正后可再次翻转');return;
-      }
       const progress=treeHold.update(clock>=blockedUntil?single:null,isSpread,t);
       if(progress){
-        holdAt=null;confidence(progress);
+        wrist.reset();holdAt=null;confidence(progress);
         const action=isSpread?'握拳收树':'张掌散开';
         meter.textContent=action+' '+Math.round(progress*100)+'%';
         setStatus(action+' · 保持不动，松手取消');
@@ -252,6 +248,12 @@ export function createGuide(fx,extra){
         return;
       }
       confidence(0);
+    }
+    if(step>=2&&(step>=5||clock>=gate)){
+      if(!single?.turnPalm)wrist.reset();
+      else if(wrist.update(single,t)&&step>=4){
+        holdAt=null;confidence(0);setStatus('四指并拢转腕 · 回正后可再次翻转');return;
+      }
     }
     const both=hands.length===2&&hands.every(v=>v.open)&&Math.hypot(hands[0].palm.x-hands[1].palm.x,hands[0].palm.y-hands[1].palm.y)>(hands[0].len+hands[1].len)*.55;
     if(clock<gate){holdAt=null;setStatus('已识别 · 正在展开');return}
@@ -276,7 +278,7 @@ export function createGuide(fx,extra){
         Math.hypot(a.p[i].x-b.p[i].x,a.p[i].y-b.p[i].y)<ratio*(a.len+b.len)/2;
       const heart=step===5&&a&&b&&!a.open&&!b.open&&near(8,.63)&&near(4,.66)&&
         [a,b].every(v=>v.p[8].y<v.p[4].y-.16*v.len&&Math.hypot(v.p[8].x-v.p[4].x,v.p[8].y-v.p[4].y)>.35*v.len);
-      const ok=step===5?heart:step===4?(!turning&&hands.some(hand=>hand.treeOpen)):both;
+      const ok=step===5?heart:step===4?hands.some(hand=>hand.treeOpen):both;
       if(ok){
         holdAt??=t;const progress=(t-holdAt)/(step===4?.30:.45);confidence(progress);
         if(progress>=1)advance();

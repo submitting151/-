@@ -36,6 +36,31 @@ test('selecting or bending an index and half-open palms cannot toggle the tree',
   for(let k=0;k<9;k++)hold.update(open,false,6.1+k*.06);
   assert.equal(hold.update(open,false,6.7),1);
 });
+test('splayed fingers and fist override a tilted or locked wrist without requiring neutral',()=>{
+  const hold=createTreeHold(),turns=[];
+  const wrist=createWristTurn(s=>{turns.push(s);return true});
+  const tilt=(hand,a)=>{
+    const {palm,len}=hand;
+    hand.p[0]={x:palm.x-Math.sin(a)*len,y:palm.y+Math.cos(a)*len};
+    return hand;
+  };
+  assert.ok(pose(4,1).turnPalm);
+  assert.equal(pose(4,1.02).turnPalm,false);
+  for(const spread of [false,true]){
+    wrist.reset();hold.reset();
+    wrist.update(tilt(pose(4,1),0),0);
+    assert.equal(wrist.update(tilt(pose(4,1),.26),.06),true);
+    let progress;
+    for(let k=0;k<14;k++){
+      const t=.1+.04*k,h=tilt(pose(spread?0:4),Math.min(.29,k*.05));
+      assert.equal(h.turnPalm,false);
+      assert.equal(wrist.update(h,t),false);
+      progress=hold.update(h,spread,t);
+    }
+    assert.equal(progress,1);
+  }
+  assert.deepEqual(turns,[1,1]);
+});
 test('a small bend or forward tap selects the aimed present without a dwell timer',()=>{
   const tap=createIndexTap(),h=pose(1);
   const sample=(t,dy=0,dz=0,target=3)=>tap.update({...h,tip:{...h.tip,y:h.tip.y+dy*h.len,z:dz*h.len}},target,t);

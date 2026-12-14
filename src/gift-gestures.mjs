@@ -45,6 +45,9 @@ export function createWristTurn(turn){
   let state=null;
   const reset=()=>{state=null};
   function update(h,t){
+    if(h&&(h.treeOpen||h.treeFist||h.turnPalm===false)){
+      reset();return false;
+    }
     if(!h?.steady){
       if(state&&t-state.last>.32)reset();
       return;
@@ -72,7 +75,7 @@ export function createWristTurn(turn){
   return {update,reset};
 }
 
-// Returning from a tap or wrist rotation must not immediately move the tree.
+// Keep the palm used to close a letter from reopening the gift constellation.
 export function createTreeHold(){
   let pose=null,guardUntil=0,releasePalm=false;
   const reset=()=>{pose=null;guardUntil=0;releasePalm=false};
@@ -85,7 +88,7 @@ export function createTreeHold(){
     if(!hand||t<guardUntil||!(spread?hand.treeFist:hand.treeOpen)){pose=null;return 0}
     const angle=Math.atan2(hand.palm.x-hand.p[0].x,hand.p[0].y-hand.palm.y);
     if(!pose||pose.spread!==spread||pose.id!==hand.id||t-pose.last>.76||
-       Math.abs(angle-pose.angle)>.14||Math.hypot(hand.palm.x-pose.x,hand.palm.y-pose.y)>.28*hand.len){
+       Math.abs(angle-pose.angle)>.32||Math.hypot(hand.palm.x-pose.x,hand.palm.y-pose.y)>.32*hand.len){
       pose={spread,id:hand.id,since:t,x:hand.palm.x,y:hand.palm.y,angle,samples:0};
     }
     pose.last=t;pose.samples++;
