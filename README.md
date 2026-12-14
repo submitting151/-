@@ -40,4 +40,6 @@ npm run dev
 
 本地 D1 数据存放在 `.wrangler` 目录。运行 `npx wrangler deploy --dry-run` 可检查构建和绑定，无需实际上线。
 
-场景用 Three.js 渲染，手势由 MediaPipe Hands 识别。依赖许可信息随构建输出到 `/credits.txt`。
+场景用 Three.js 渲染，电脑端使用 MediaPipe Hands，手机端使用 [MediaPipe Hand Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker?tab=Web)。首次构建从 Google 下载指定版本的手部模型并核对 SHA-256，之后模型由本站提供。依赖许可信息随构建输出到 `/credits.txt`。
+
+手机调试面板显示 `cpu-worker` 或 `cpu-main` 表示已使用新版逐帧识别。导出的 JSON 中，`engine` 记录识别方式，`rejected` 记录本帧丢弃的异常手部数据组数。

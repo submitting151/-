@@ -122,7 +122,7 @@ export function giftStudio({pick,unhover,adjust,jump,beginTracking}){
   };
   function sample(r,t,w,h,stage,ids){
     if(recording){
-      log.frames.push({ms:Math.round(t*1000-log.origin),stage,input:[w,h],
+      log.frames.push({ms:Math.round(t*1000-log.origin),stage,input:[w,h],engine:r.engine,rejected:r.rejected,
         landmarks:(r.multiHandLandmarks||[]).map(hand=>hand.map(p=>[p.x,p.y,p.z??0].map(v=>+v.toFixed(5)))),
         pinch:stage===6&&gestureInfo?.reading?gestureInfo:null,
         tap:stage===6&&!gestureInfo?.reading?gestureInfo:null,
@@ -130,7 +130,7 @@ export function giftStudio({pick,unhover,adjust,jump,beginTracking}){
       if(log.frames.length>=24000)stopRecording();
     }
     if(t-lastPaint>.2){lastPaint=t;if(recording)recUI();
-      $('#readout').textContent='可见手 '+ids.length+'　输入 '+w+' × '+h+'\n'+
+      $('#readout').textContent='可见手 '+ids.length+'　输入 '+w+' × '+h+'　'+r.engine+'\n'+
         ([2,4].includes(stage)?(lastDiag.reason||'等待画圈')+'　'+Math.round((lastDiag.progress||0)*100)+'%':'当前幕 '+stage);
     }
   }

@@ -2,9 +2,28 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import worker from './worker.mjs';
-import {sensorFrame,previewPoint} from './src/hand-camera.mjs';
+import {sensorFrame,previewPoint,checkLandmarks,handLinks} from './src/hand-camera.mjs';
 import {readHands} from './src/hand-circle.mjs';
 import {createIndexTap,createTreeHold,createWristTurn} from './src/gift-gestures.mjs';
+
+test('reject diverging rectangles before drawing or triggering, then recover immediately',()=>{
+  const valid=Array.from({length:21},()=>({x:.5,y:.5,z:0}));
+  valid[0]={x:.5,y:.71,z:0};
+  const runaway=valid.map((p,i)=>i===9?p:{x:-1500+i,y:300,z:500});
+  const bad=checkLandmarks({multiHandLandmarks:[runaway,valid,valid]});
+  assert.equal(bad.rejected,3);
+  assert.deepEqual(bad.multiHandLandmarks,[]);
+  const next=checkLandmarks({multiHandLandmarks:[runaway,valid],multiHandedness:['left','right']});
+  assert.equal(next.rejected,1);
+  assert.deepEqual(next.multiHandedness,['right']);
+  assert.deepEqual(next.multiHandLandmarks,[valid]);
+  assert.equal(checkLandmarks({multiHandLandmarks:[valid,valid]}).multiHandLandmarks.length,2);
+  assert.equal(new Set(handLinks.flat()).size,21);
+  for(const x of [Infinity,NaN,-4]){
+    const hand=valid.slice();hand[8]={x,y:.4};
+    assert.equal(checkLandmarks({multiHandLandmarks:[hand]}).rejected,1);
+  }
+});
 
 function pose(extended,spread=1.5){
   const p=Array.from({length:21},()=>({x:.5,y:.5,z:0}));

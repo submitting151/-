@@ -1,5 +1,5 @@
 import {sound} from './winter-sound.js';
-import {phoneCamera,createPhoneInput,previewPoint} from './hand-camera.mjs';
+import {phoneCamera,createPhoneInput,previewPoint,checkLandmarks,cpuTracker,handLinks} from './hand-camera.mjs';
 import {createWristTurn,createTreeHold} from './gift-gestures.mjs';
 import {createHandCircle,readHands,identify,handHistory} from './hand-circle.mjs';
 const $=s=>document.querySelector(s);
@@ -22,7 +22,7 @@ function trackingAssets(){
   if(assetsReady)return assetsReady;
   assetsReady=(async()=>{
     if($('#mp-data')){
-      const files=JSON.parse($('#mp-data').textContent);
+      const files=JSON.parse($(phoneCamera?'#mp-phone':'#mp-data').textContent);
       await Promise.all(Object.entries(files).map(async([name,str])=>{
         const bytes=Uint8Array.from(atob(str),s=>s.charCodeAt(0));
         const data=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
@@ -30,7 +30,7 @@ function trackingAssets(){
         pack.set(name,URL.createObjectURL(new Blob([data],{type})));
       }));
     }
-    await new Promise((yes,no)=>{const s=document.createElement('script');s.src=locateFile('hands.js');s.onload=yes;s.onerror=no;document.head.append(s)});
+    if(!phoneCamera)await new Promise((yes,no)=>{const s=document.createElement('script');s.src=locateFile('hands.js');s.onload=yes;s.onerror=no;document.head.append(s)});
   })().catch(e=>{assetsReady=null;throw e});
   return assetsReady;
 }
@@ -161,15 +161,17 @@ export function createGuide(fx,extra){
       await video.play();if(epoch!==id)return;
       configurePreview();setStatus('正在加载手势模型，首次开启请稍等…');await trackingAssets();
       if(epoch!==id)return;
-      tracker=new window.Hands({locateFile});
-      tracker.setOptions({maxNumHands:2,modelComplexity:0,selfieMode:false,minDetectionConfidence:phoneCamera?.32:.42,minTrackingConfidence:phoneCamera?.36:.45});
+      tracker=phoneCamera?cpuTracker(locateFile):new window.Hands({locateFile});
+      if(!phoneCamera)tracker.setOptions({maxNumHands:2,modelComplexity:0,selfieMode:false,minDetectionConfidence:.42,minTrackingConfidence:.45});
       tracker.onResults(r=>{
         if(id!==epoch||resetDue)return;
         const now=performance.now()/1000;
         if(firstFrame&&now>lastResult&&now-lastResult<.8)cadence=.65*cadence+.35*(now-lastResult);
         firstFrame=true;lastResult=now;
         if(input&&(input.w!==video.videoWidth||input.h!==video.videoHeight))return;
-        process(input?input.restore(r):r,lastResult);
+        const checked=checkLandmarks(input?input.restore(r):r);
+        checked.engine=tracker.engine||'hands';
+        process(checked,lastResult);
       });
       pending=tracker.initialize();await pending;if(epoch!==id)return;
       pending=null;cameraState='live';studio.camera('live');lastResult=performance.now()/1000;
@@ -205,7 +207,7 @@ export function createGuide(fx,extra){
     for(const h of hands){
       pen.strokeStyle=h.open?'#ffdf96':'#8becd2';pen.fillStyle=pen.strokeStyle;pen.lineWidth=phoneCamera?3:1.7;
       pen.shadowColor='#07152c';pen.shadowBlur=phoneCamera?3:0;
-      for(const [a,b] of window.HAND_CONNECTIONS||[]){
+      for(const [a,b] of handLinks){
         pen.beginPath();pen.moveTo(...xy(h.p[a]));pen.lineTo(...xy(h.p[b]));pen.stroke();
       }
       for(const p of h.p){pen.beginPath();pen.arc(...xy(p),2,0,Math.PI*2);pen.fill()}
@@ -260,7 +262,7 @@ export function createGuide(fx,extra){
     if(phoneCamera&&!hands.length){
       holdAt=null;confidence(0);
       if(step===1||step===3)(step===1?two:one).feed([],t);
-      setStatus(t-emptySince>2?'手往后移一点，露出手腕和指尖，尽量面向光源。':'请张开手掌，等预览里出现连线。');
+      setStatus(result.rejected?'手部位置异常，正在重新定位…':t-emptySince>2?'手往后移一点，露出手腕和指尖，尽量面向光源。':'请张开手掌，等预览里出现连线。');
       return;
     }
     setStatus(hands.length?'已看到 '+hands.length+' 只手':'将手移入方框，让镜头看清手腕和指尖。');
