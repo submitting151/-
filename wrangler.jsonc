@@ -1,0 +1,8 @@
+{
+  "name": "winter-wishes",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-01-15",
+  "assets": {"directory":"./public","binding":"ASSETS"},
+  "build": {"command":"node build.mjs"},
+  "d1_databases":[{"binding":"DB","database_name":"winter-wishes"}]
+}

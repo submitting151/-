@@ -1,0 +1,17 @@
+{
+  "name": "winter-wishes",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build":"node build.mjs",
+    "dev":"wrangler dev",
+    "deploy":"wrangler deploy",
+    "test":"node --test test.mjs"
+  },
+  "dependencies": {
+    "@mediapipe/hands":"0.4.1675469240",
+    "three":"0.170.0",
+    "esbuild":"0.25.12",
+    "wrangler":"^4.60.0"
+  }
+}

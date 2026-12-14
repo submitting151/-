@@ -1,0 +1,99 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#142434">
+<title>星河冬夜 · 公开祝福树</title>
+<script>
+// 网页参数。orbitSeconds 为绕树一周的秒数，eye、distance、target 的单位为米。
+window.WINTER={orbitSeconds:96,eye:.84,distance:9.03,target:2.34,bloom:.34,flakes:2350,sky:'#091725',fog:'#384d62'};
+</script><style>
+*{box-sizing:border-box}body{margin:0;background:#142434;color:#ffebcb;font-family:system-ui,sans-serif}
+main{position:relative;height:100svh;overflow:hidden}canvas{display:block;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}footer{position:absolute;bottom:0;width:100%;padding:48px 20px max(16px,env(safe-area-inset-bottom));text-align:center;background:linear-gradient(transparent,#132438b8);pointer-events:none}
+h1{font:italic 400 clamp(30px,5vh,58px)/1.08 Georgia,serif;letter-spacing:-.046em;margin:0 0 12px;text-shadow:0 1px 12px #162238}
+button,label{display:inline-flex;align-items:center;justify-content:center;background:#142d41c7;color:#fff0d3;border:1px solid #ead9b875;border-radius:2rem;padding:8px 14px;font-size:12px;font-family:inherit;cursor:pointer;pointer-events:auto}
+button+label{margin-left:6px}button:hover,label:hover,label:focus-within{background:#324b5c}
+input{position:absolute;width:1px;height:1px;opacity:0}#note{position:absolute;top:38%;left:50%;transform:translateX(-50%);font-size:14px;width:min(85vw,380px);text-align:center}
+[hidden]{display:none!important}#launch,#next{background:#ecd4a5;color:#233643;border-color:#f8e5c1}
+#guide{position:absolute;left:clamp(12px,3vw,40px);top:max(16px,env(safe-area-inset-top));width:min(310px,calc(100% - 160px));padding:18px 20px;border:1px solid #e9d5b450;border-radius:15px;background:#101f2df0;color:#f6ecd7;box-shadow:0 6px 20px #09182830}
+#guide header{display:flex;justify-content:space-between;align-items:center;color:#e7c894;font:12px system-ui}
+#guide h2{font:600 23px/1.35 system-ui;margin:10px 0 5px}#instruction{font-size:14px;line-height:1.6;margin:0}
+#dots{display:flex;gap:4px;margin:12px 0 0}#dots i{flex:1;height:3px;background:#697785;border-radius:2px}#dots .done{background:#89c6ae}#dots .current{background:#f5d393}
+#cam-status{font-size:12px;line-height:1.5;color:#c3d4d6;min-height:18px;margin:10px 0 4px}.meter{height:2px;background:#566169;margin-bottom:12px}#hold{display:block;background:#bdeccb;height:100%;transform:scaleX(0);transform-origin:left}
+.actions{display:flex;flex-wrap:wrap;gap:5px}.actions button{border-radius:7px;padding:6px 9px}.actions button:disabled{opacity:.55}
+#preview-box{position:absolute;right:16px;top:16px;width:clamp(96px,15vw,170px);aspect-ratio:1/1;overflow:hidden;border:1px solid #e2c6959c;border-radius:12px;background:#172431}#preview-box video,#preview-box canvas{width:100%;height:100%;position:absolute;inset:0}#preview-box video{object-fit:cover;transform:scaleX(-1)}#preview-box canvas{pointer-events:none}
+.guided footer #write-new,.guided footer #letter-in,.guided footer #demo,.guided footer label{display:none}button:focus-visible{outline:2px solid #ffdaa0;outline-offset:3px}
+@media(max-width:650px){#guide{left:8px;top:8px;padding:10px;width:calc(100% - 120px);max-width:310px}#preview-box{top:8px;right:8px}#guide h2{font-size:18px;margin-top:5px}#instruction{font-size:12px}#guide header,#cam-status{font-size:11px}.actions button{font-size:11px}.guided h1{font-size:28px}footer{padding-inline:6px}footer button,footer label{padding:7px 10px}}
+#guide.compact{width:auto;padding:5px;background:#12233587}
+#guide.compact>:not(.actions){display:none}
+#guide.compact .actions button{background:#0c1c2c91;border-color:#f1d9aa54}
+#wall-status{display:block;margin:0 auto 3px;background:none;border:0;color:#ffe9bd;font-size:12px;letter-spacing:.08em;text-shadow:0 1px 4px #061625;padding:2px 9px}
+.guided #wall-status,footer label{display:none}
+@media(max-width:650px){footer{padding-top:20px}footer h1{font-size:25px;margin:2px 0 6px}footer button{margin:1px}}
+</style></head><body><main><div role="status" id="note">正在点亮圣诞树…</div>
+<aside id="guide" hidden aria-label="手势指引"><header><span id="gesture-step"></span><span id="guide-mode"></span></header>
+<div id="dots" aria-hidden="true"></div><div aria-live="polite"><h2><span id="gesture-title"></span> <small id="cue-icon" aria-hidden="true" style="font:16px system-ui"></small></h2><p id="instruction"></p></div>
+<p id="cam-status" role="status"></p><div class="meter"><i id="hold"></i></div><div class="actions">
+<button id="show-hints" hidden aria-expanded="false">手势提示</button><button id="next">触发本幕</button><button id="pause-guide">暂停</button><button id="gather" hidden>握拳收树</button><button id="restart">重来</button><button id="stop">退出</button></div></aside>
+<div id="preview-box" hidden><video id="camera" muted playsinline aria-label="镜像摄像头预览"></video><canvas id="bones" width="200" height="200" aria-hidden="true"></canvas></div>
+<footer><button id="wall-status">正在连接公开星河…</button><h1 lang="en">Merry Christmas</h1><button id="letter-in" hidden>打开来信</button> <button id="write-new">写公开祝福</button> <button id="launch">开启手势体验</button> <button id="demo">自动演示</button>
+<button id="audio-toggle" aria-pressed="true">音效：开</button> <button id="orbit" type="button">暂停环绕</button><label>打开 GLB<input type="file" id="file" accept=".glb" aria-label="打开本地 GLB 模型"></label></footer></main>
+<script id="model" type="application/octet-stream">MODEL_DATA</script>
+<style>
+#wtools{font:14px/1.55 system-ui;color:#f7e9ce}
+#lab-open{position:fixed;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:3}
+#lab{position:fixed;z-index:5;right:12px;bottom:56px;width:min(350px,calc(100vw - 24px));max-height:73svh;overflow:auto;border:1px solid #8e8b7d;border-radius:14px;background:#152837f7;padding:16px;box-shadow:0 10px 34px #03131e66}
+#lab h2,#letter h2{margin:0 0 8px}#lab h3{margin:14px 0 4px;color:#edc98c;font-size:13px}#lab p{margin:5px 0;font-size:12px}#lab label{padding:3px 0;justify-content:space-between;display:flex;background:none;border:0;gap:8px;color:#f6e9cf}
+#lab input{position:static;width:100px;height:20px;opacity:1;accent-color:#edc98c}#lab output{min-width:32px}#lab select{background:#213847;color:#fff2d7;padding:5px;border-radius:5px}#lab button{margin:3px;padding:6px 10px}#readout{white-space:pre-line;color:#bfdfd9}#rec-state{color:#ffcfa5}
+#hand-dot{pointer-events:none;position:fixed;z-index:3;width:20px;height:20px;margin:-10px;border:2px solid #fff3c6;border-radius:50%;background:#ffe1a62b;box-shadow:0 0 12px #f2ce91}
+#letter{width:min(375px,88vw);padding:30px;border:1px solid #caa96f;border-radius:12px;color:#244538;background:#fff2d8;box-shadow:0 18px 100px #0717257a;text-align:center}
+#letter::backdrop{background:#101f2eb3;backdrop-filter:blur(4px)}#letter[open]{animation:unwrap .25s ease-out}@keyframes unwrap{from{opacity:0;transform:translateY(14px) scale(.94)}}
+#letter h2{font:500 25px Georgia,serif;color:#765634}#wish-text{white-space:pre-wrap;overflow-wrap:anywhere;font:18px/1.8 system-ui;max-height:40svh;overflow:auto}#letter textarea{box-sizing:border-box;width:100%;height:105px;padding:10px;background:#fffaf0;border:1px solid #b6a385;color:#243e36;border-radius:6px;font:16px/1.5 system-ui}
+#letter button{border-color:#958669;background:#fff6e1;color:#395347;margin:3px}#letter button.primary{background:#305849;color:#ffefd3}#wish-hint{font-size:12px;color:#715e46}#letter small{letter-spacing:.1em;color:#8e6d40}
+@media(max-width:650px){#lab-open{top: min(47vw,182px);bottom:auto;right:8px;padding:5px 9px;font-size:11px}#lab{bottom:10px;max-height:65svh}}
+#close-wish.hand-over{background:#355b4b;color:#fff0d0;outline:3px solid #d4a75b}#close-wish{min-height:42px;min-width:82px}#letter #hand-dot{z-index:20}
+#letter{padding:24px;width:min(430px,94vw);max-height:92svh;overflow:auto}
+#letter #wish-picture{max-width:100%;max-height:29svh;object-fit:contain;border:6px solid #fffdf4;box-shadow:0 3px 14px #704c3326;margin:6px auto}
+#letter #wish-text{margin:10px 0;font-size:17px}
+#letter #signature{font:italic 16px Georgia,serif;color:#876039;margin:5px 0;text-align:right;overflow-wrap:anywhere}
+#letter #author{position:static;display:block;opacity:1;width:100%;height:39px;border:1px solid #b6a385;background:#fffaf0;border-radius:6px;margin:5px auto;padding:8px 10px;color:#244538;font-size:15px}
+#letter button{padding:8px 11px}
+#letter button:disabled{opacity:.55}
+#letter .link{background:none;border:0;color:#805831;text-decoration:underline;text-underline-offset:4px}
+#wish-hint{line-height:1.55}
+.guided .actions button{padding-inline:5px}.guided #gather{color:#ffe1a9;border-color:#c09450}
+@media(max-width:650px){footer{padding-bottom:10px}footer button,footer label{margin:2px 0;font-size:11px;padding:6px 8px}#letter{padding:16px}}
+#memories{position:absolute;inset:0;pointer-events:none;z-index:1}
+#guide,#preview-box,footer{z-index:2}
+#memories .star-photo{position:absolute;left:0;top:0;padding:0;border:none;background:none;pointer-events:auto;will-change:transform;isolation:isolate}
+.star-photo::before{content:"";pointer-events:none;position:absolute;top:50%;left:50%;width:var(--length);height:1px;background:linear-gradient(90deg,#ffeaaf11,#ffe5a9,#fff3c3a6);transform-origin:left;transform:rotate(var(--angle));z-index:-1;box-shadow:0 0 7px #fdda99}
+.star-photo img{width:100%;height:100%;object-fit:cover;border-radius:20% 20% 22% 20%;border:2px solid #ffedc8;outline:1px solid #f8d28f99;outline-offset:3px;transform:rotate(var(--tilt));box-shadow:0 0 13px 2px #ffe5a971,0 0 31px #63deda75,0 7px 16px #04101f88;transition:transform .26s}
+.star-photo span{position:absolute;bottom:-10px;left:-10%;width:120%;color:#fff4cf;background:#121f35e8;border:1px solid #ffe5ad99;border-radius:18px;font:11px/1.65 system-ui;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px}
+.star-photo::after{content:'✦';position:absolute;top:-20%;right:-16%;font-size:23px;color:#fffbe1;text-shadow:0 0 9px #ffd686,0 0 20px #ffcb73;animation:glimmer 2.6s ease-in-out var(--delay) infinite}
+@keyframes glimmer{50%{opacity:.46;transform:scale(.5) rotate(45deg)}}
+.star-photo:is(:hover,:focus-visible){z-index:3}
+.star-photo:is(:hover,:focus-visible) img{transform:scale(1.18);outline-color:#fff}
+#letter.memory{color:#ffedc5;background:radial-gradient(ellipse at top,#243d58,#101729);border:1px solid #e8c88c96;box-shadow:0 0 70px #c4a6ff3b}
+#letter.memory :is(#signature,#wish-hint,small,h2){color:#eed6ae}
+#letter.memory #wish-picture{max-height:38svh;max-width:100%;border:2px solid #fff1c8;border-radius:10px;box-shadow:0 0 26px #fce3aa33}
+#letter.memory #wish-text{max-height:22svh}
+#letter.memory #letter-name{display:none}
+#letter #delete-wish{color:#963f34}
+@media(prefers-reduced-motion:reduce){.star-photo::after{animation:none}}
+</style>
+<div id="wtools"><button id="lab-open" aria-expanded="false" aria-controls="lab">调试面板</button><section id="lab" hidden aria-label="效果调试"><h2>效果调试</h2>
+<h3>手势识别</h3><label>画圈难度<select id="difficulty"><option value="easy">宽松</option><option value="standard">标准</option></select></label><p id="readout">开启手势体验后显示识别数据。</p>
+<h3>场景预览</h3><label>定位到<select id="jump"><option value="1">落地与树苗</option><option value="2">生长光环</option><option value="3">树顶星</option><option value="4">双彗星</option><option value="5">星光散礼</option><option value="6">驯鹿雪橇与祝福</option></select></label><button id="jump-now">播放所选效果</button><div id="sliders"></div>
+<h3>手势录制</h3><p>记录每帧的手部关键点、识别结果与触发事件。文件不含摄像头画面或声音。</p><button id="record">开始录制</button><button id="save-json" disabled>导出 JSON</button><p id="rec-state" role="status">未录制</p></section>
+<div id="hand-dot" hidden></div>
+<dialog id="letter" aria-labelledby="letter-name"><small id="parcel"></small><h2 id="letter-name">一封冬夜祝福</h2>
+<img id="wish-picture" hidden alt="这份礼物里的照片">
+<p id="wish-text"></p><p id="signature" hidden></p>
+<div id="compose" hidden>
+<textarea hidden id="wish-editor" maxlength="360" placeholder="想把什么话留在这棵树上？" aria-label="礼盒里的祝福"></textarea>
+<input id="author" maxlength="32" placeholder="你的署名（选填）" aria-label="署名">
+<input id="photo-file" hidden type="file" accept="image/jpeg,image/png,image/webp">
+<button id="attach">添加照片</button><button class="link" id="remove-photo">移除照片</button>
+</div>
+<p id="wish-hint" role="status"></p>
+<div id="reading-buttons"><button hidden id="delete-wish">删除我的留言</button><button id="edit-wish">编辑这份</button><button id="contribute">另写一份</button><button id="next-letter" hidden>下一封来信</button></div>
+<button id="save-wish" class="primary" hidden>保存祝福</button><button id="send-wish" class="primary">下载赠送版网页</button><button id="close-wish">合上</button></dialog></div>
+<script src="/winter.js"></script></body></html>
