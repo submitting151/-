@@ -1,4 +1,5 @@
 import {sound} from './winter-sound.js';
+import {phoneCamera,createPhoneInput,previewPoint} from './hand-camera.mjs';
 import {createWristTurn} from './gift-gestures.mjs';
 import {createHandCircle,readHands,identify,handHistory} from './hand-circle.mjs';
 const $=s=>document.querySelector(s);
@@ -12,22 +13,36 @@ const instructions=[
 ];
 const durations=[2.45,4.15,5.61,7.94,2.86,1.2];
 const pack=new Map();let assetsReady;
+function locateFile(name){
+  if(!$('#mp-data'))return new URL('/hands/'+name,location.href).href;
+  if(!pack.has(name))throw Error('缺少识别资源 '+name);
+  return pack.get(name);
+}
 function trackingAssets(){
   if(assetsReady)return assetsReady;
   assetsReady=(async()=>{
-    const files=await (await fetch('/hands.json')).json();
-    await Promise.all(Object.entries(files).map(async([name,str])=>{
-      const bytes=Uint8Array.from(atob(str),s=>s.charCodeAt(0));
-      const data=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-      const type=name.endsWith('.js')?'text/javascript':name.endsWith('.wasm')?'application/wasm':'application/octet-stream';
-      pack.set(name,URL.createObjectURL(new Blob([data],{type})));
-    }));
-    await new Promise((yes,no)=>{const s=document.createElement('script');s.src=pack.get('hands.js');s.onload=yes;s.onerror=no;document.head.append(s)});
+    if($('#mp-data')){
+      const files=JSON.parse($('#mp-data').textContent);
+      await Promise.all(Object.entries(files).map(async([name,str])=>{
+        const bytes=Uint8Array.from(atob(str),s=>s.charCodeAt(0));
+        const data=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+        const type=name.endsWith('.js')?'text/javascript':name.endsWith('.wasm')?'application/wasm':'application/octet-stream';
+        pack.set(name,URL.createObjectURL(new Blob([data],{type})));
+      }));
+    }
+    await new Promise((yes,no)=>{const s=document.createElement('script');s.src=locateFile('hands.js');s.onload=yes;s.onerror=no;document.head.append(s)});
   })().catch(e=>{assetsReady=null;throw e});
   return assetsReady;
 }
 export function createGuide(fx,extra){
   const guide=$('#guide'),video=$('#camera'),status=$('#cam-status'),bar=$('#hold');
+  const box=$('#preview-box'),meter=$('#hand-count'),retry=$('#retry-camera');
+  const phoneInput=phoneCamera?createPhoneInput():null;
+  let input=null,padded=true,framingAt=0,lastSize='';
+  if(phoneCamera){
+    document.body.classList.add('phone-camera');
+    instructions[0][1]='先让手腕和指尖入镜，再握拳、张开。';
+  }
   const dots=Array.from({length:6},(_,i)=>{const e=document.createElement('i');$('#dots').append(e);return e});
   let active=false,auto=false,paused=false,step=0,clock=0,gate=0,lastWall=null;
   let cameraState='off',stream=null,tracker=null,epoch=0,pending=null,previous=[],nextTrack=0,lastVideo=-1;
@@ -100,7 +115,8 @@ export function createGuide(fx,extra){
     $('#next').hidden=step===6;$('#next').disabled=paused||clock<gate;
     $('#pause-guide').textContent=paused?'继续':'暂停';$('#pause-guide').hidden=step===6;
     $('#guide-mode').textContent=step===6?'已完成':auto?'自动演示':cameraState==='live'?'手势模式':cameraState==='loading'?'准备镜头':'手动体验';
-    $('#preview-box').hidden=cameraState!=='live';
+    box.hidden=cameraState!=='live'&&!(phoneCamera&&cameraState==='loading'&&stream);
+    retry.hidden=!phoneCamera||cameraState==='loading'||auto;
   }
   let landAt=null;
   function cue(n){if(n<=5){isSpread=true;blockedUntil=n===5?clock+2.86:0}landAt=n===1?clock+.65:null;sound([null,"fall","grow","star","lamps","spread","deer"][n])}
@@ -116,11 +132,20 @@ export function createGuide(fx,extra){
     const oldTracker=tracker,job=pending;tracker=null;pending=null;
     if(oldTracker)Promise.resolve(job).catch(()=>{}).then(()=>oldTracker.close()).catch(()=>{});
     cameraState='off';studio.camera('off');firstFrame=false;lastVideo=-1;resetDue=false;
+    input=null;lastSize='';padded=true;framingAt=0;meter.textContent='准备中';
+    pen.clearRect(0,0,overlay.width,overlay.height);
   }
   function fallback(id,reason){
     if(id!==epoch||!active)return;
-    stopCamera();auto=true;gate=Math.max(gate,clock+.55);setStatus(reason+' · 已转为自动演示');ui();
+    stopCamera();auto=!phoneCamera;gate=Math.max(gate,clock+.55);
+    setStatus(reason+(phoneCamera?'。可重试镜头或手动触发。':' · 已转为自动演示'));ui();
+    if(phoneCamera)compact(false);
   }
+  retry.onclick=()=>{
+    if(!active||cameraState==='loading')return;
+    stopCamera();clearRecognition();paused=false;auto=false;
+    setStatus('正在重新开启前置镜头…');enableCamera();
+  };
   function start(demo=false){
     const reuse=!demo&&cameraState==='live'&&stream?.active&&tracker;
     if(reuse){resetDue=true;studio.event('restart')}else stopCamera();
@@ -132,29 +157,51 @@ export function createGuide(fx,extra){
   function exit(){studio.close();stopCamera();active=false;auto=false;paused=false;fx.exit();clearRecognition();ui()}
   async function enableCamera(){
     const id=epoch;cameraState='loading';studio.camera('loading');ui();
-    const timeout=setTimeout(()=>fallback(id,'镜头准备超时'),20000);
+    const timeout=setTimeout(()=>fallback(id,stream?'手势模型加载超时':'镜头准备超时'),phoneCamera?50000:25000);
     try{
       if(!navigator.mediaDevices?.getUserMedia)throw Error('此浏览器无法访问镜头');
-      const media=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:360}},audio:false});
+      const media=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:phoneCamera?480:360},frameRate:{ideal:24}},audio:false});
       if(epoch!==id){media.getTracks().forEach(t=>t.stop());return}
-      stream=media;video.srcObject=stream;await video.play();await trackingAssets();
+      stream=media;video.muted=true;video.playsInline=true;video.srcObject=stream;ui();
+      await video.play();if(epoch!==id)return;
+      configurePreview();setStatus('正在加载手势模型，首次开启请稍等…');await trackingAssets();
       if(epoch!==id)return;
-      tracker=new window.Hands({locateFile:name=>{if(!pack.has(name))throw Error('缺少识别资源 '+name);return pack.get(name)}});
-      tracker.setOptions({maxNumHands:2,modelComplexity:0,selfieMode:false,minDetectionConfidence:.42,minTrackingConfidence:.45});
-      tracker.onResults(r=>{if(id===epoch&&!resetDue){firstFrame=true;lastResult=performance.now()/1000;process(r,lastResult)}});
+      tracker=new window.Hands({locateFile});
+      tracker.setOptions({maxNumHands:2,modelComplexity:0,selfieMode:false,minDetectionConfidence:phoneCamera?.32:.42,minTrackingConfidence:phoneCamera?.36:.45});
+      tracker.onResults(r=>{
+        if(id!==epoch||resetDue)return;
+        firstFrame=true;lastResult=performance.now()/1000;
+        if(input&&(input.w!==video.videoWidth||input.h!==video.videoHeight))return;
+        process(input?input.restore(r):r,lastResult);
+      });
       pending=tracker.initialize();await pending;if(epoch!==id)return;
       pending=null;cameraState='live';studio.camera('live');lastResult=performance.now()/1000;nextTrack=0;
       stream.getVideoTracks()[0].onended=()=>fallback(id,'镜头已断开');
       setStatus('请将手放入右上方预览框。');ui();
-    }catch(e){fallback(id,e.name==='NotAllowedError'?'摄像头未获授权':'镜头或追踪器不可用')}
+    }catch(e){fallback(id,e.name==='NotAllowedError'?'请在浏览器中允许摄像头':stream?'手势模型未能启动':'无法打开摄像头')}
     finally{clearTimeout(timeout)}
   }
   const overlay=$('#bones'),pen=overlay.getContext('2d');
+  function configurePreview(){
+    if(!phoneCamera||!video.videoWidth||!video.videoHeight)return;
+    const w=video.videoWidth,h=video.videoHeight,size=w+'x'+h;
+    if(size===lastSize)return;
+    if(lastSize){clearRecognition();resetDue=true}
+    lastSize=size;
+    box.style.aspectRatio=w+' / '+h;
+    box.style.width='min(30vw, 144px, '+(w/h*38)+'svh)';
+    overlay.width=Math.round(300*w/Math.max(w,h));
+    overlay.height=Math.round(300*h/Math.max(w,h));
+  }
   function skeleton(hands,ar){
-    pen.clearRect(0,0,200,200);const side=Math.min(ar,1);
-    const xy=p=>[(.5-(p.x-ar/2)/side)*200,(.5+(p.y-.5)/side)*200];
+    const {width,height}=overlay;
+    pen.clearRect(0,0,width,height);
+    const xy=p=>{const q=previewPoint(p,ar,phoneCamera);return [q.x*width,q.y*height]};
+    meter.textContent=hands.length?('识别到 '+hands.length+' 只手'):'寻找手掌';
+    meter.classList.toggle('found',hands.length>0);
     for(const h of hands){
-      pen.strokeStyle=h.open?'#ffdf96':'#8becd2';pen.fillStyle=pen.strokeStyle;pen.lineWidth=1.7;
+      pen.strokeStyle=h.open?'#ffdf96':'#8becd2';pen.fillStyle=pen.strokeStyle;pen.lineWidth=phoneCamera?3:1.7;
+      pen.shadowColor='#07152c';pen.shadowBlur=phoneCamera?3:0;
       for(const [a,b] of window.HAND_CONNECTIONS||[]){
         pen.beginPath();pen.moveTo(...xy(h.p[a]));pen.lineTo(...xy(h.p[b]));pen.stroke();
       }
@@ -163,13 +210,15 @@ export function createGuide(fx,extra){
   }
   function process(result,t){
     const w=video.videoWidth,h=video.videoHeight;if(!w||!h)return;
-    const hands=identify(readHands(result,w,h),previous,t);previous=handHistory(hands,previous,t);skeleton(hands,w/h);
+    const hands=identify(readHands(result,w,h,phoneCamera),previous,t);previous=handHistory(hands,previous,t);skeleton(hands,w/h);
     const recordedStage=Math.min(step+1,6);
     try{
     if(paused||!active)return;
-    if(!result.multiHandLandmarks?.length){
+    if(!hands.length){
       emptySince??=t;
-      if(!reacquired&&t-emptySince>1.25){
+      if(phoneCamera&&t-emptySince>1.3&&t-framingAt>2){
+        padded=!padded;framingAt=t;resetDue=true;reacquired=true;studio.event('refocus',{padded});
+      }else if(!phoneCamera&&!reacquired&&t-emptySince>1.25){
         resetDue=true;reacquired=true;studio.event('tracker-reset',{stage:recordedStage});
       }
     }else{emptySince=null;reacquired=false}
@@ -186,11 +235,17 @@ export function createGuide(fx,extra){
     if(step>=2&&(step>=5||clock>=gate))wrist.update(hands.length===1?hands[0]:null,t);
     const both=hands.length===2&&hands.every(v=>v.open)&&Math.hypot(hands[0].palm.x-hands[1].palm.x,hands[0].palm.y-hands[1].palm.y)>(hands[0].len+hands[1].len)*.55;
     if(clock<gate){holdAt=null;setStatus('已识别 · 正在展开');return}
+    if(phoneCamera&&!hands.length){
+      holdAt=null;confidence(0);
+      if(step===1||step===3)(step===1?two:one).feed([],t);
+      setStatus(t-emptySince>2?'手往后移一点，露出手腕和指尖，尽量面向光源。':'请张开手掌，等预览里出现连线。');
+      return;
+    }
     setStatus(hands.length?'已看到 '+hands.length+' 只手':'将手移入方框，让镜头看清手腕和指尖。');
     if(step===0){
       const closed=hands.find(h=>h.fist);if(closed)fist={id:closed.id,t};
-      if(fist&&t-fist.t<=1){setStatus('已看到握拳，现在张开同一只手。');confidence(.5);if(hands.some(h=>h.id===fist.id&&h.open))advance()}
-      else confidence(0);
+      if(fist&&t-fist.t<=(phoneCamera?1.65:1)){setStatus('已看到握拳，现在张开同一只手。');confidence(.5);if(hands.some(h=>h.id===fist.id&&h.open))advance()}
+      else{confidence(0);if(phoneCamera&&hands.length)setStatus('看到手了，请握拳后再张开。')}
     }else if(step===1||step===3){
       const progress=(step===1?two:one).feed(hands,t);
       confidence(progress);
@@ -238,13 +293,16 @@ export function createGuide(fx,extra){
     $('#next').disabled=paused||clock<gate;
     if(cameraState==='live'&&!paused&&!document.hidden){
       if(wall-lastResult>(firstFrame?6:15)){fallback(epoch,'手部追踪无响应');return}
-      if(!pending&&wall>=nextTrack&&video.readyState>=2&&video.currentTime!==lastVideo){
-        const id=epoch;lastVideo=video.currentTime;nextTrack=wall+1/24;
+      if(!pending&&wall>=nextTrack&&video.readyState>=2&&video.videoWidth&&video.videoHeight&&(phoneCamera||video.currentTime!==lastVideo)){
+        const id=epoch;lastVideo=video.currentTime;nextTrack=wall+1/(phoneCamera?18:24);
+        configurePreview();
         // MediaPipe graph resets must never overlap send() or onResults().
         const current=tracker;
         pending=Promise.resolve().then(async()=>{
           if(resetDue){resetDue=false;await current.reset()}
-          if(id===epoch)await current.send({image:video});
+          if(id!==epoch)return;
+          input=phoneInput?phoneInput(video,padded):null;
+          await current.send({image:input?.image??video});
         }).catch(()=>fallback(id,'手部追踪中断')).finally(()=>{if(id===epoch)pending=null});
       }
     }else if(paused||document.hidden)lastResult=wall;

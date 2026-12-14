@@ -1,19 +1,22 @@
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 export const easyCircle={angle:165,seconds:3.2,radius:.14,coverage:.60,drift:.95};
-export function readHands(results,w,h){
+export function readHands(results,w,h,full=false){
   const aspect=w/h,half=Math.min(1,aspect)/2;
-  const visible=p=>Math.abs(p.x-aspect/2)<=half&&Math.abs(p.y-.5)<=half;
+  const visible=full?p=>p.x>=0&&p.x<=aspect&&p.y>=0&&p.y<=1:
+    p=>Math.abs(p.x-aspect/2)<=half&&Math.abs(p.y-.5)<=half;
   return (results.multiHandLandmarks||[]).flatMap((raw,inputIndex)=>{
     if(raw.length!==21)return [];
     const p=raw.map(v=>({x:v.x*aspect,y:v.y,z:(v.z??0)*aspect})), palm=p[9], len=dist(p[0],palm);
     if(!visible(palm)||len<1e-5)return [];
     const extended=[8,12,16,20].map(i=>dist(p[i],p[0])>dist(p[i-2],p[0])+.17*len);
     const count=extended.filter(Boolean).length;
-    const open=count===4&&p[0].y-palm.y>.48*len&&[8,12,16,20].every(i=>visible(p[i]));
+    const raised=[8,12,16,20].filter((i,j)=>extended[j]&&visible(p[i])).length;
+    const open=raised>=(full?3:4)&&p[0].y-palm.y>(full?.32:.48)*len;
     const point=visible(p[8])&&p[5].y-p[8].y>.45*len&&extended[0]&&count<=2;
     const steady=count>=3&&p[0].y-palm.y>.2*len;
     const trace=visible(p[8])&&dist(p[5],p[8])>.38*len&&count<=3;
-    return [{p,palm,len,open,steady,trace,point,inputIndex,fist:count===0,tip:p[8],visible}];
+    const fist=count===0||full&&count===1&&!extended[0]&&p[8].y>p[5].y-.23*len;
+    return [{p,palm,len,open,steady,trace,point,inputIndex,fist,tip:p[8],visible}];
   });
 }
 // Nearest-palm association is independent of the ordering of MediaPipe's result list.

@@ -11,6 +11,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {createGuide} from './winter-guide.js';
+import {phoneCamera} from './hand-camera.mjs';
 import {createEffects} from './winter-effects.js';
 
 const cfg=window.WINTER,host=document.querySelector('main'),note=document.querySelector('#note');
@@ -20,7 +21,7 @@ async function openForest(){
   document.querySelector('#audio-toggle').onclick=e=>{const on=toggleSound();e.target.textContent=on?'音效：开':'音效：关';e.target.setAttribute('aria-pressed',String(on))};
   const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
   renderer.localClippingEnabled=true;
-  renderer.setPixelRatio(Math.min(devicePixelRatio,1.65));host.prepend(renderer.domElement);
+  renderer.setPixelRatio(Math.min(devicePixelRatio,phoneCamera?1.25:1.65));host.prepend(renderer.domElement);
   renderer.toneMapping=T.ACESFilmicToneMapping; renderer.toneMappingExposure=.94; renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
   const scene=new T.Scene(),fog=new T.Color(cfg.fog);
   scene.fog=new T.Fog(fog,9,35);

@@ -2,6 +2,28 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import worker from './worker.mjs';
+import {sensorFrame,previewPoint} from './src/hand-camera.mjs';
+import {readHands} from './src/hand-circle.mjs';
+
+test('phone detector padding round-trips across orientations, including fingertip depth',()=>{
+  for(const [w,h] of [[360,640],[1280,720],[480,640]]){
+    const f=sensorFrame(w,h);
+    const p={x:(.27*f.width+f.pad)/f.W,y:(.11*f.height+f.pad)/f.H,z:-.08*f.width/f.W};
+    const restored=f.restore({multiHandLandmarks:[[p]]}).multiHandLandmarks[0][0];
+    const tip=previewPoint({...restored,x:restored.x*w/h},w/h,true);
+    assert.ok(Math.abs(tip.x-.73)<1e-6&&Math.abs(tip.y-.11)<1e-6&&Math.abs(restored.z+.08)<1e-6);
+  }
+});
+test('a hand near the top of a portrait preview is visible on phone only',()=>{
+  const hand=Array.from({length:21},()=>({x:.5,y:.19}));
+  hand[0].y=.34;
+  for(const i of [8,12,16,20]){hand[i-2].y=.14;hand[i].y=.06}
+  const result={multiHandLandmarks:[hand]};
+  assert.equal(readHands(result,360,640).length,0);
+  assert.equal(readHands(result,360,640,true)[0].open,true);
+  hand[9].y=-.01;
+  assert.equal(readHands(result,360,640,true).length,0);
+});
 
 // Run the Worker's SQL against a fresh, in-memory SQLite database.
 const db=new DatabaseSync(':memory:');

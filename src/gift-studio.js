@@ -1,3 +1,4 @@
+import {phoneCamera,previewPoint} from './hand-camera.mjs';
 import {photoStars} from './photo-stars.js';
 import {letters} from './public-letters.js';
 import {sound} from './winter-sound.js';
@@ -60,7 +61,7 @@ export function giftStudio({pick,unhover,adjust,jump,beginTracking}){
     if(aimId!==hand.id&&(!aimPalm||t-lastSeen>.23||
        Math.hypot(aimPalm.x-hand.palm.x,aimPalm.y-hand.palm.y)>.95*hand.len))clearAim();
     aimId=hand.id;lastSeen=t;aimPalm=hand.palm;
-    const side=Math.min(ar,1),x=.5-(hand.tip.x-ar/2)/side,y=.5+(hand.tip.y-.5)/side;
+    const {x,y}=previewPoint(hand.tip,ar,phoneCamera);
     cursor.hidden=false;cursor.style.left=x*100+'vw';cursor.style.top=y*100+'%';
     if(reading){
       const gap=Math.hypot(hand.p[4].x-hand.tip.x,hand.p[4].y-hand.tip.y)/hand.len;
@@ -109,7 +110,7 @@ export function giftStudio({pick,unhover,adjust,jump,beginTracking}){
   $('#record').onclick=()=>{
     if(recording){stopRecording();return}
     if(!log||saved)log={schema:'winter-gesture/v1',startedAt:new Date().toISOString(),origin:performance.now(),
-      coordinates:'raw normalized unmirrored MediaPipe x,y,z; preview = mirrored center square',settings:{...settings},effects:{...params},frames:[],events:[]};
+      coordinates:'normalized unmirrored MediaPipe x,y,z; preview = mirrored '+(phoneCamera?'full frame':'center square'),settings:{...settings},effects:{...params},frames:[],events:[]};
     if(camera==='off')beginTracking();saved=false;recording=true;event('start');recUI();
   };
   $('#save-json').onclick=()=>{
@@ -134,4 +135,3 @@ export function giftStudio({pick,unhover,adjust,jump,beginTracking}){
   return {aim,open,photos,clearAim,settings,params,sample,event,modal:()=>dialog.open,diagnose:d=>{lastDiag=d},
     camera(state){camera=state;if(state==='off'){clearAim();stopRecording()}},close(){if(dialog.open)dialog.close();clearAim()}};
 }
-
