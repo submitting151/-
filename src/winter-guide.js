@@ -1,6 +1,6 @@
 import {sound} from './winter-sound.js';
 import {phoneCamera,createPhoneInput,previewPoint} from './hand-camera.mjs';
-import {createWristTurn} from './gift-gestures.mjs';
+import {createWristTurn,createTreeHold} from './gift-gestures.mjs';
 import {createHandCircle,readHands,identify,handHistory} from './hand-circle.mjs';
 const $=s=>document.querySelector(s);
 const instructions=[
@@ -8,8 +8,8 @@ const instructions=[
   ['让树生长','一手自然张开，另一手用食指轻画半圈，方向随意。'],
   ['点亮树顶星','两只手同时张开，掌心朝向镜头，保持约半秒。'],
   ['点亮串灯','用一只手伸出食指，再画一个小弧，点亮串灯。'],
-  ['散开礼物','张开一只手掌，停留片刻，让树化成星河，找出 30 份礼物。'],
-  ['唤来雪橇','双手比心召唤雪橇。单手握拳收树，张掌散开。食指指向礼物，光标亮起后轻点拆信。']
+  ['散开礼物','用一只手，五指分开，掌心朝向镜头，停留片刻让树化成星河。'],
+  ['唤来雪橇','双手比心唤来雪橇。食指指向礼物，轻弯一下拆信。握紧拳或五指分开，停半秒收放树。']
 ];
 const durations=[2.45,4.15,5.61,7.94,2.86,1.2];
 const pack=new Map();let assetsReady;
@@ -45,7 +45,8 @@ export function createGuide(fx,extra){
   }
   const dots=Array.from({length:6},(_,i)=>{const e=document.createElement('i');$('#dots').append(e);return e});
   let active=false,auto=false,paused=false,step=0,clock=0,gate=0,lastWall=null;
-  let cameraState='off',stream=null,tracker=null,epoch=0,pending=null,previous=[],nextTrack=0,lastVideo=-1;
+  let cameraState='off',stream=null,tracker=null,epoch=0,pending=null,previous=[],lastVideo=-1;
+  let videoCallback=null,lastVideoCallback=-Infinity,cadence=1/30;
   let holdAt=null,fist=null,lastResult=0,firstFrame=false,showingTransition=false;
   let emptySince=null,resetDue=false,reacquired=false;
   const setStatus=s=>{if(status.textContent!==s)status.textContent=s};
@@ -65,10 +66,11 @@ export function createGuide(fx,extra){
   });
   window.addEventListener('onCircle',()=>{if(step===1||step===3)advance()});
   function clearRecognition(){
-    previous=[];pose=null;holdAt=null;fist=null;two.reset();one.reset();confidence(0);wrist.reset();
+    previous=[];treeHold.reset();holdAt=null;fist=null;two.reset();one.reset();confidence(0);wrist.reset();
     studio.diagnose({});studio.clearAim();emptySince=null;reacquired=false;
   }
-  let isSpread=true,pose=null,blockedUntil=0;
+  const treeHold=createTreeHold();
+  let isSpread=true,blockedUntil=0;
   const gather=$('#gather'),hints=$('#show-hints');
   function showGather(){
     gather.hidden=step<5;
@@ -77,21 +79,12 @@ export function createGuide(fx,extra){
   }
   function toggleTree(){
     if(!active||paused||studio.modal()||step<5||clock<blockedUntil)return;
-    isSpread=!isSpread;pose=null;blockedUntil=clock+2.86;
+    isSpread=!isSpread;treeHold.reset();blockedUntil=clock+2.86;
     fx.spread(isSpread,clock);studio.event(isSpread?'tree-scatter':'tree-gather');
     studio.clearAim();wrist.reset();sound(isSpread?'spread':'gather');
     setStatus(isSpread?'星河正在展开':'星光正在汇成圣诞树');showGather();
   }
   gather.onclick=toggleTree;
-  function foldGesture(hands,t){
-    const h=hands.length===1?hands[0]:null;
-    const fist=h&&h.fist&&h.tip.y>h.p[5].y-.27*h.len&&[8,12,16,20].every(i=>h.visible(h.p[i]));
-    if(clock<blockedUntil||!h||!(isSpread?fist:h.open)){pose=null;return false}
-    if(!pose||pose.id!==h.id||t-pose.last>.25)pose={id:h.id,since:t};
-    pose.last=t;
-    if(t-pose.since>=.42){toggleTree();return true}
-    return true;
-  }
   function compact(on){
     guide.classList.toggle('compact',on);
     hints.textContent=on?'手势提示':'收起提示';
@@ -109,7 +102,7 @@ export function createGuide(fx,extra){
     $('#gesture-step').textContent=i===6?'冬夜已点亮':('第 '+(i+1)+' 幕 / 6');
     $('#gesture-title').textContent=i===6?'圣诞快乐':instructions[i][0];
     $('#instruction').textContent=showingTransition?['流星落入冰湖，涟漪中长出一株树苗。','星尘凝成树冠，礼物在冰面上等着你。','树顶星亮了，小鸟从天边飞来，两两结伴送礼。','灯带一圈圈亮起，小鸟正把礼物送上树梢。','小鸟展翅，树化成星河。食指对准一份礼物，光标亮起后轻点一下。'][i]:
-      i===6?'握拳收树，张掌散开。轻点照片读留言，轻点礼物拆信，张掌轻扭手腕可翻转半圈。':instructions[i][1];
+      i===6?'食指轻弯拆信，转腕翻转半圈。握紧拳收树，五指分开再散开，两种动作都停半秒。':instructions[i][1];
     $('#cue-icon').textContent=['✊ → 🖐','🖐　☝ ↻','🖐　🖐','☝ ↻','🖐','🫶','✧'][i];
     dots.forEach((d,n)=>{d.className=n<i?'done':n===i?'current':''});
     $('#next').hidden=step===6;$('#next').disabled=paused||clock<gate;
@@ -128,6 +121,8 @@ export function createGuide(fx,extra){
   }
   function stopCamera(){
     ++epoch;
+    if(videoCallback!==null)video.cancelVideoFrameCallback?.(videoCallback);
+    videoCallback=null;lastVideoCallback=-Infinity;cadence=1/30;
     stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;
     const oldTracker=tracker,job=pending;tracker=null;pending=null;
     if(oldTracker)Promise.resolve(job).catch(()=>{}).then(()=>oldTracker.close()).catch(()=>{});
@@ -160,7 +155,7 @@ export function createGuide(fx,extra){
     const timeout=setTimeout(()=>fallback(id,stream?'手势模型加载超时':'镜头准备超时'),phoneCamera?50000:25000);
     try{
       if(!navigator.mediaDevices?.getUserMedia)throw Error('此浏览器无法访问镜头');
-      const media=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:phoneCamera?480:360},frameRate:{ideal:24}},audio:false});
+      const media=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:phoneCamera?480:360},frameRate:{ideal:30}},audio:false});
       if(epoch!==id){media.getTracks().forEach(t=>t.stop());return}
       stream=media;video.muted=true;video.playsInline=true;video.srcObject=stream;ui();
       await video.play();if(epoch!==id)return;
@@ -170,12 +165,20 @@ export function createGuide(fx,extra){
       tracker.setOptions({maxNumHands:2,modelComplexity:0,selfieMode:false,minDetectionConfidence:phoneCamera?.32:.42,minTrackingConfidence:phoneCamera?.36:.45});
       tracker.onResults(r=>{
         if(id!==epoch||resetDue)return;
-        firstFrame=true;lastResult=performance.now()/1000;
+        const now=performance.now()/1000;
+        if(firstFrame&&now>lastResult&&now-lastResult<.8)cadence=.65*cadence+.35*(now-lastResult);
+        firstFrame=true;lastResult=now;
         if(input&&(input.w!==video.videoWidth||input.h!==video.videoHeight))return;
         process(input?input.restore(r):r,lastResult);
       });
       pending=tracker.initialize();await pending;if(epoch!==id)return;
-      pending=null;cameraState='live';studio.camera('live');lastResult=performance.now()/1000;nextTrack=0;
+      pending=null;cameraState='live';studio.camera('live');lastResult=performance.now()/1000;
+      if(video.requestVideoFrameCallback)videoCallback=video.requestVideoFrameCallback(function track(now){
+        if(id!==epoch)return;
+        lastVideoCallback=now/1000;
+        videoCallback=video.requestVideoFrameCallback(track);
+        trackLatest(true);
+      });
       stream.getVideoTracks()[0].onended=()=>fallback(id,'镜头已断开');
       setStatus('请将手放入右上方预览框。');ui();
     }catch(e){fallback(id,e.name==='NotAllowedError'?'请在浏览器中允许摄像头':stream?'手势模型未能启动':'无法打开摄像头')}
@@ -211,6 +214,7 @@ export function createGuide(fx,extra){
   function process(result,t){
     const w=video.videoWidth,h=video.videoHeight;if(!w||!h)return;
     const hands=identify(readHands(result,w,h,phoneCamera),previous,t);previous=handHistory(hands,previous,t);skeleton(hands,w/h);
+    for(const hand of hands)hand.cadence=cadence;
     const recordedStage=Math.min(step+1,6);
     try{
     if(paused||!active)return;
@@ -223,16 +227,32 @@ export function createGuide(fx,extra){
       }
     }else{emptySince=null;reacquired=false}
     if(studio.modal()){
-      pose=null;blockedUntil=Math.max(blockedUntil,clock+.52);
+      treeHold.guard(t,.44,!!hands[0]?.open);holdAt=null;
       studio.aim(hands,w/h,t);wrist.reset();return;
     }
-    if(step>=5&&foldGesture(hands,t)){
-      holdAt=null;wrist.reset();studio.clearAim();
-      setStatus(isSpread?'握拳收回星光':'张开手掌散开礼物');return;
+    const single=hands.length===1?hands[0]:null;
+    if(step>=5&&studio.aim(hands,w/h,t)){
+      treeHold.guard(t);holdAt=null;confidence(0);wrist.reset();
+      if(!studio.modal())setStatus('食指轻弯或往前点一下，打开礼物。');
+      return;
     }
-    if(step>=5&&studio.aim(hands,w/h,t)){wrist.reset();return}
-    // Gifts and wrist rotation remain interactive during the final animations.
-    if(step>=2&&(step>=5||clock>=gate))wrist.update(hands.length===1?hands[0]:null,t);
+    // A turning palm must stay in rotation mode until the wrist is neutral.
+    const turning=step>=2&&(step>=5||clock>=gate)&&wrist.update(single,t);
+    if(step>=5){
+      if(turning){
+        treeHold.guard(t,.26,true);holdAt=null;confidence(0);setStatus('转腕中 · 手腕回正后可再次翻转');return;
+      }
+      const progress=treeHold.update(clock>=blockedUntil?single:null,isSpread,t);
+      if(progress){
+        holdAt=null;confidence(progress);
+        const action=isSpread?'握拳收树':'张掌散开';
+        meter.textContent=action+' '+Math.round(progress*100)+'%';
+        setStatus(action+' · 保持不动，松手取消');
+        if(progress>=1){toggleTree();confidence(0)}
+        return;
+      }
+      confidence(0);
+    }
     const both=hands.length===2&&hands.every(v=>v.open)&&Math.hypot(hands[0].palm.x-hands[1].palm.x,hands[0].palm.y-hands[1].palm.y)>(hands[0].len+hands[1].len)*.55;
     if(clock<gate){holdAt=null;setStatus('已识别 · 正在展开');return}
     if(phoneCamera&&!hands.length){
@@ -256,7 +276,7 @@ export function createGuide(fx,extra){
         Math.hypot(a.p[i].x-b.p[i].x,a.p[i].y-b.p[i].y)<ratio*(a.len+b.len)/2;
       const heart=step===5&&a&&b&&!a.open&&!b.open&&near(8,.63)&&near(4,.66)&&
         [a,b].every(v=>v.p[8].y<v.p[4].y-.16*v.len&&Math.hypot(v.p[8].x-v.p[4].x,v.p[8].y-v.p[4].y)>.35*v.len);
-      const ok=step===5?heart:step===4?hands.some(hand=>hand.open):both;
+      const ok=step===5?heart:step===4?(!turning&&hands.some(hand=>hand.treeOpen)):both;
       if(ok){
         holdAt??=t;const progress=(t-holdAt)/(step===4?.30:.45);confidence(progress);
         if(progress>=1)advance();
@@ -278,6 +298,20 @@ export function createGuide(fx,extra){
     if(e.key.toLowerCase()==='d')extra.reverse();
   });
   window.addEventListener('pagehide',exit);
+  // Submit the most recent camera frame before the next 3D render. Never
+  // queue stale frames behind a slow inference, including during a reset.
+  function trackLatest(fresh=false){
+    if(cameraState!=='live'||pending||paused||document.hidden||video.readyState<2||
+       !video.videoWidth||!video.videoHeight||(!fresh&&video.currentTime===lastVideo))return;
+    const id=epoch,current=tracker;
+    lastVideo=video.currentTime;configurePreview();
+    pending=Promise.resolve().then(async()=>{
+      if(resetDue){resetDue=false;await current.reset()}
+      if(id!==epoch)return;
+      input=phoneInput?phoneInput(video,padded):null;
+      await current.send({image:input?.image??video});
+    }).catch(()=>fallback(id,'手部追踪中断')).finally(()=>{if(id===epoch)pending=null});
+  }
   function frame(now,pixels){
     if(!active)return;
     const wall=now/1000;
@@ -293,22 +327,11 @@ export function createGuide(fx,extra){
     $('#next').disabled=paused||clock<gate;
     if(cameraState==='live'&&!paused&&!document.hidden){
       if(wall-lastResult>(firstFrame?6:15)){fallback(epoch,'手部追踪无响应');return}
-      if(!pending&&wall>=nextTrack&&video.readyState>=2&&video.videoWidth&&video.videoHeight&&(phoneCamera||video.currentTime!==lastVideo)){
-        const id=epoch;lastVideo=video.currentTime;nextTrack=wall+1/(phoneCamera?18:24);
-        configurePreview();
-        // MediaPipe graph resets must never overlap send() or onResults().
-        const current=tracker;
-        pending=Promise.resolve().then(async()=>{
-          if(resetDue){resetDue=false;await current.reset()}
-          if(id!==epoch)return;
-          input=phoneInput?phoneInput(video,padded):null;
-          await current.send({image:input?.image??video});
-        }).catch(()=>fallback(id,'手部追踪中断')).finally(()=>{if(id===epoch)pending=null});
-      }
+      if(wall-lastVideoCallback>.13)trackLatest();
     }else if(paused||document.hidden)lastResult=wall;
   }
   document.addEventListener('visibilitychange',()=>{lastWall=null;lastResult=performance.now()/1000;clearRecognition()});
-  return {frame,exit,startLive:()=>{if(cameraState==='off')start(false)},preview(n){
+  return {frame,exit,tracking:()=>cameraState==='live'&&!paused,startLive:()=>{if(cameraState==='off')start(false)},preview(n){
     if(!active)start(true);
     paused=false;auto=false;clearRecognition();step=n;isSpread=true;blockedUntil=0;cue(n);fx.stage(n,clock);gate=clock+durations[n-1];
     studio.event('preview',{stage:n});setStatus('调试预览 · 可重复播放');ui();

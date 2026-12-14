@@ -40,13 +40,14 @@ export function giftStudio({pick,unhover,adjust,jump,beginTracking}){
   dialog.onclose=()=>{sound('close');$('#wtools').append(cursor);cursor.hidden=true;$('#close-wish').classList.remove('hand-over');clearAim();event('gift-close')};
   const closeButton=$('#close-wish');
   function clearAim(){
+    tap.reset();
     cursor.hidden=true;aimId=null;aimPalm=null;lastSeen=-Infinity;
     gestureInfo=null;resetPinch();unhover();closeButton.classList.remove('hand-over');
   }
   function aim(hands,ar,t){
     const reading=dialog.open;
     if(reading&&!editor.hidden){clearAim();return true}
-    if(reading&&performance.now()-opened>470&&hands.some(h=>h.open)){
+    if(reading&&performance.now()-opened>470&&hands.some(h=>h.treeOpen)){
       palmCloseAt??=t;
       if(t-palmCloseAt>.34){event('palm-close');dialog.close();palmCloseAt=null}
       return true;
@@ -54,13 +55,14 @@ export function giftStudio({pick,unhover,adjust,jump,beginTracking}){
     palmCloseAt=null;
     const hand=hands.find(h=>h.id===aimId&&h.visible(h.tip))||
       hands.find(h=>h.visible(h.tip)&&!h.open);
-    if(!hand||hands.length>1||(!reading&&hand.steady)){
+    if(!hand||hands.length>1||(!reading&&(hand.steady||hand.treeFist||
+        (!hand.aiming&&(hand.id!==aimId||t-lastSeen>.16))))){
       if(hands.length||t-lastSeen>.23)clearAim();
       return reading;
     }
     if(aimId!==hand.id&&(!aimPalm||t-lastSeen>.23||
        Math.hypot(aimPalm.x-hand.palm.x,aimPalm.y-hand.palm.y)>.95*hand.len))clearAim();
-    aimId=hand.id;lastSeen=t;aimPalm=hand.palm;
+    aimId=hand.id;if(reading||hand.aiming)lastSeen=t;aimPalm=hand.palm;
     const {x,y}=previewPoint(hand.tip,ar,phoneCamera);
     cursor.hidden=false;cursor.style.left=x*100+'vw';cursor.style.top=y*100+'%';
     if(reading){
@@ -84,7 +86,7 @@ export function giftStudio({pick,unhover,adjust,jump,beginTracking}){
     gestureInfo=hit?{...hit,gift:hit.gift%100+1,photo:hit.gift>=100,reading}:null;
     cursor.style.background=hit?.ready?'#fff2bc':hit?'#ffc776bc':'#ffe1a62b';
     if(hit?.method){event('index-tap',gestureInfo);open(hit.gift%100,hit.gift>=100);return true}
-    return false;
+    return true;
   }
   $('#lab-open').onclick=()=>{
     const lab=$('#lab');lab.hidden=!lab.hidden;$('#lab-open').setAttribute('aria-expanded',String(!lab.hidden));

@@ -21,7 +21,8 @@ async function openForest(){
   document.querySelector('#audio-toggle').onclick=e=>{const on=toggleSound();e.target.textContent=on?'音效：开':'音效：关';e.target.setAttribute('aria-pressed',String(on))};
   const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
   renderer.localClippingEnabled=true;
-  renderer.setPixelRatio(Math.min(devicePixelRatio,phoneCamera?1.25:1.65));host.prepend(renderer.domElement);
+  const nativeRatio=Math.min(devicePixelRatio,phoneCamera?1.25:1.65);
+  renderer.setPixelRatio(nativeRatio);host.prepend(renderer.domElement);
   renderer.toneMapping=T.ACESFilmicToneMapping; renderer.toneMappingExposure=.94; renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
   const scene=new T.Scene(),fog=new T.Color(cfg.fog);
   scene.fog=new T.Fog(fog,9,35);
@@ -33,7 +34,7 @@ async function openForest(){
   function light(color,power,x,y,z){
     const l=new T.DirectionalLight(color,power);l.position.set(x,y,z);scene.add(l);return l;
   }
-  const key=light(0xffdaaa,2.25,-5,7,6);key.castShadow=true;key.shadow.mapSize.set(1024,1024);Object.assign(key.shadow.camera,{left:-4,right:4,top:5,bottom:-3,near:.1,far:25});key.shadow.normalBias=.015;key.shadow.bias=-.0003;light(0xa7ccff,2.5,4,6,-4);
+  const key=light(0xffdaaa,2.25,-5,7,6);key.castShadow=true;key.shadow.mapSize.setScalar(phoneCamera?512:1024);Object.assign(key.shadow.camera,{left:-4,right:4,top:5,bottom:-3,near:.1,far:25});key.shadow.normalBias=.015;key.shadow.bias=-.0003;light(0xa7ccff,2.5,4,6,-4);
   const night=polarNight(scene,cfg);
   const still=matchMedia('(prefers-reduced-motion: reduce)');
   const composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));
@@ -82,7 +83,17 @@ async function openForest(){
     camera.aspect=w/h;camera.fov=T.MathUtils.radToDeg(2*Math.atan(Math.max(.364,.252/camera.aspect)));camera.updateProjectionMatrix();
   }
   new ResizeObserver(resize).observe(host);resize();note.textContent='';
+  let slowFrames=0;
+  function adaptQuality(ms){
+    if(!phoneCamera)return;
+    const tracking=guide.tracking(),current=renderer.getPixelRatio();
+    slowFrames=tracking&&ms>55?slowFrames+1:Math.max(0,slowFrames-1);
+    const ratio=!tracking?nativeRatio:slowFrames>=6?Math.min(current,.86):current;
+    if(current===ratio)return;
+    renderer.setPixelRatio(ratio);composer.setPixelRatio(ratio);resize();
+  }
   renderer.setAnimationLoop(now=>{
+    adaptQuality(now-last);
     const dt=Math.min(.06,(now-last)/1000);last=now;
     if(moving&&grab===null&&!guide.isPaused()&&!effects?.isAimed())angle+=dt*2*Math.PI/cfg.orbitSeconds;
     const focus=effects?.nearSeed()||0;seedFocus+=(focus-seedFocus)*(1-Math.exp(-dt*4.8));

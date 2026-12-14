@@ -16,7 +16,15 @@ export function readHands(results,w,h,full=false){
     const steady=count>=3&&p[0].y-palm.y>.2*len;
     const trace=visible(p[8])&&dist(p[5],p[8])>.38*len&&count<=3;
     const fist=count===0||full&&count===1&&!extended[0]&&p[8].y>p[5].y-.23*len;
-    return [{p,palm,len,open,steady,trace,point,inputIndex,fist,tip:p[8],visible}];
+    // Keep the forgiving story cues separate from commands that move all gifts.
+    const tips=[8,12,16,20];
+    const along=i=>((p[i].x-p[i-3].x)*(palm.x-p[0].x)+(p[i].y-p[i-3].y)*(palm.y-p[0].y))/(len*len);
+    const complete=visible(p[0])&&tips.every(i=>visible(p[i]))&&p[0].y-palm.y>.60*len;
+    const treeFist=complete&&count===0&&tips.every(i=>along(i)<.16&&dist(p[i],p[0])<1.22*len);
+    const treeOpen=complete&&raised===4&&tips.every(i=>along(i)>.46)&&
+      dist(p[8],p[20])>Math.max(.68*len,1.04*dist(p[5],p[17]));
+    const aiming=trace&&count<=2&&p[5].y-p[8].y>.26*len;
+    return [{p,palm,len,open,steady,trace,point,inputIndex,fist,treeFist,treeOpen,aiming,tip:p[8],visible}];
   });
 }
 // Nearest-palm association is independent of the ordering of MediaPipe's result list.

@@ -4,6 +4,57 @@ import {DatabaseSync} from 'node:sqlite';
 import worker from './worker.mjs';
 import {sensorFrame,previewPoint} from './src/hand-camera.mjs';
 import {readHands} from './src/hand-circle.mjs';
+import {createIndexTap,createTreeHold,createWristTurn} from './src/gift-gestures.mjs';
+
+function pose(extended,spread=1.5){
+  const p=Array.from({length:21},()=>({x:.5,y:.5,z:0}));
+  p[0].y=.65;
+  for(const [k,off] of [-.04,0,.04,.08].entries()){
+    const i=5+4*k;
+    p[i].x+=off;p[i+1].y=.446;
+    p[i+3].x+=off*spread;p[i+3].y=k<extended?.35:.55;
+  }
+  return {...readHands({multiHandLandmarks:[p]},480,480,true)[0],id:1};
+}
+test('selecting or bending an index and half-open palms cannot toggle the tree',()=>{
+  const hold=createTreeHold(),fist=pose(0),open=pose(4);
+  assert.ok(fist.treeFist&&open.treeOpen&&pose(1).aiming);
+  for(const h of [pose(1),pose(2),pose(3),pose(4,1)]){
+    assert.ok(!h.treeFist&&!h.treeOpen);
+  }
+  hold.guard(1);
+  for(let i=0;i<11;i++)assert.ok(hold.update(fist,true,1+i*.06)<1);
+  assert.equal(hold.update(fist,true,1.8),1);
+  hold.reset();
+  for(let k=0;k<9;k++)assert.ok(hold.update({...open,palm:{x:.5+k*.02,y:.5}},false,k*.07)<1);
+  hold.reset();
+  assert.ok(hold.update(open,false,3)<1&&hold.update(open,false,3.48)<1);
+  assert.equal(hold.update(open,false,3.96),1);
+  hold.guard(4,.26,true);
+  for(let k=0;k<30;k++)assert.equal(hold.update(open,false,4.1+k*.06),0);
+  hold.update(null,false,6);
+  for(let k=0;k<9;k++)hold.update(open,false,6.1+k*.06);
+  assert.equal(hold.update(open,false,6.7),1);
+});
+test('a small bend or forward tap selects the aimed present without a dwell timer',()=>{
+  const tap=createIndexTap(),h=pose(1);
+  const sample=(t,dy=0,dz=0,target=3)=>tap.update({...h,tip:{...h.tip,y:h.tip.y+dy*h.len,z:dz*h.len}},target,t);
+  for(const method of ['bend','poke']){
+    sample(0);sample(.034);
+    const hit=method==='bend'?sample(.068,.055,0,-1):sample(.068,0,-.08);
+    assert.equal(hit.method,method);assert.equal(hit.gift,3);
+  }
+  sample(0);assert.equal(sample(.034,.09).method,'bend');
+  for(let k=0;k<50;k++)assert.equal(sample(k*.04,.016*Math.sin(k)).method,null);
+});
+test('one turn on a small consistent motion, no repeats while held',()=>{
+  let n=0;const wrist=createWristTurn(()=>{n++;return true});
+  const tilt=(a,t)=>wrist.update({id:1,steady:true,p:[{x:0,y:0}],palm:{x:Math.sin(a),y:-Math.cos(a)}},t);
+  tilt(0,0);tilt(.074,.034);assert.ok(tilt(.17,.068));
+  for(let i=1;i<=20;i++)assert.ok(tilt(.17,.068+i*.04));
+  assert.equal(n,1);
+  tilt(0,1);tilt(0,1.12);tilt(-.25,1.16);assert.equal(n,2);
+});
 
 test('phone detector padding round-trips across orientations, including fingertip depth',()=>{
   for(const [w,h] of [[360,640],[1280,720],[480,640]]){

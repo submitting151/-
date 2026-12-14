@@ -92,7 +92,7 @@ export function createEffects(scene,model){
   const setVisible=(set,b)=>set.forEach(o=>o.visible=b);
   let active=false,step=0,start=0,phase=0,bobTime=0,hover=-1;
   const prefs={radius:2.30,speed:.15,seed:1,glitter:1};
-  let stageAge=0,yaw=0,yawFrom=0,yawTo=0,turnAge=1;
+  let stageAge=0,yaw=0,yawFrom=0,yawTo=0,turnAge=1,turnFrame=0;
   const base=new T.Vector3(),target=new T.Vector3(),screen=new T.Vector3(),temp=new T.Vector3();
   const layout=gifts.map(()=>({x:0,y:0,z:0}));
   const branches=gifts.map(()=>({x:0,y:0,z:0}));
@@ -125,7 +125,12 @@ export function createEffects(scene,model){
   }
   const guideBox=document.querySelector('#guide'),videoBox=document.querySelector('#preview-box');
   function orbit(time,dt,camera,freeze){
-    if(!freeze){turnAge=Math.min(1,turnAge+dt/.92);yaw=T.MathUtils.lerp(yawFrom,yawTo,turnAge*turnAge*(3-2*turnAge));hero.rotation.y=fx.rotation.y=yaw}
+    if(!freeze&&turnAge<1){
+      turnAge=Math.min(1,turnAge+Math.max(0,time-turnFrame)/.42);
+      yaw=T.MathUtils.lerp(yawFrom,yawTo,1-(1-turnAge)**2);
+      hero.rotation.y=fx.rotation.y=yaw;
+    }
+    turnFrame=time;
     if(!freeze&&hover<0){phase+=dt*prefs.speed;bobTime+=dt}
     const scattered=active&&step>=5;
     const pixels=document.querySelector('main>canvas').height;
@@ -224,11 +229,12 @@ export function createEffects(scene,model){
       center.copy(g.position);center.y+=.2*g.scale.y;
       projected.copy(center).project(camera);
       const dist=Math.hypot((projected.x*.5+.5-x)*w,(.5-projected.y*.5-y)*h);
-      const hitRadius=Math.max(20,h*.065*g.scale.x)+(gesture?Math.min(22,w*.035):0);
-      if(dist>hitRadius||dist>=best)continue;
+      const hitRadius=Math.max(20,h*.065*g.scale.x)+(gesture?clamp(w*.055,18,27):0);
+      const score=dist-(gesture&&i===hover?Math.min(7,w*.012):0);
+      if(dist>hitRadius||score>=best)continue;
       const dir=center.clone().sub(camera.position);ray.set(camera.position,dir.clone().normalize());ray.far=dir.length()-.25;
       if(active&&step<5&&crown[0]?.visible&&ray.intersectObjects(crown.filter(o=>o.name.startsWith('Crown')),false).length)continue;
-      nearest=i;best=dist;
+      nearest=i;best=score;
     }
     hover=nearest;return nearest;
   }
@@ -309,7 +315,7 @@ export function createEffects(scene,model){
     if(!active)return 0;
     if(step===1)return clamp((stageAge-.18)/.6,0,1);
     return step===2?1-clamp((stageAge-.35)/2.65,0,1):0;
-  },isAimed:()=>hover>=0,unhover(){hover=-1},twist(v){if(turnAge<1)return false;yawFrom=yaw;yawTo=yaw+Math.sign(v)*Math.PI;turnAge=0;return true},dispose(){
+  },isAimed:()=>hover>=0,unhover(){hover=-1},twist(v){if(turnAge<1)return false;yawFrom=yaw;yawTo=yaw+Math.sign(v)*Math.PI;turnAge=0;turnFrame=performance.now()/1000;return true},dispose(){
     exit();scene.remove(fx,presents);fx.add(presents);
     for(const o of hero.children)if(o.isPoints){o.geometry.dispose();o.material.dispose()}
     const owned=new Set();
