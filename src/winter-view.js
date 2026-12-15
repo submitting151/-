@@ -62,7 +62,8 @@ async function openForest(){
   let seedFocus=0,angle=0,last=performance.now(),moving=!matchMedia('(prefers-reduced-motion: reduce)').matches;
   let twistDirection=1,snowUntil=0;
   let effects=createEffects(scene,model);
-  const pick=(x,y,gesture=false)=>effects?.pick(x,y,camera,host.clientWidth,host.clientHeight,gesture)??-1;
+  let viewWidth,viewHeight;
+  const pick=(x,y,gesture=false,marker)=>effects?.pick(x,y,camera,viewWidth,viewHeight,gesture,marker)??-1;
   const studio=giftStudio({pick,unhover:()=>effects?.unhover(),jump:n=>{if(effects)guide.preview(n)},beginTracking:()=>{if(effects)guide.startLive()},
     adjust:(key,v)=>{if(key==='bloom')bloom.strength=v;else if(effects)effects.prefs[key]=v}});
   const guide=createGuide({begin:t=>effects?.begin(t),exit:()=>effects?.exit(),stage:(n,t)=>effects?.stage(n,t),spread:(on,t)=>effects?.spread(on,t),frame:(t,p)=>effects?.frame(t,p)},{
@@ -77,31 +78,40 @@ async function openForest(){
   canvas.onpointerleave=()=>effects?.unhover();
   canvas.onpointercancel=()=>{grab=down=null};
   canvas.onpointerup=e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<8){const b=canvas.getBoundingClientRect();studio.open(pick((e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height))}grab=down=null};
+  let needsPaint=true;
   function resize(){
-    const w=host.clientWidth,h=host.clientHeight;renderer.setSize(w,h);composer.setSize(w,h);
+    const w=viewWidth=host.clientWidth,h=viewHeight=host.clientHeight;
+    needsPaint=true;renderer.setSize(w,h);composer.setSize(w,h);
     antialias.uniforms.resolution.value.set(1/renderer.domElement.width,1/renderer.domElement.height);
     camera.aspect=w/h;camera.fov=T.MathUtils.radToDeg(2*Math.atan(Math.max(.364,.252/camera.aspect)));camera.updateProjectionMatrix();
   }
   new ResizeObserver(resize).observe(host);resize();note.textContent='';
-  let slowFrames=0;
+  let slowFrames=0,limited=false,lastPaint=0;
   function adaptQuality(ms){
     if(!phoneCamera)return;
     const tracking=guide.tracking(),current=renderer.getPixelRatio();
     slowFrames=tracking&&ms>55?slowFrames+1:Math.max(0,slowFrames-1);
+    limited=tracking&&(limited||slowFrames>=4);
     const ratio=!tracking?nativeRatio:slowFrames>=6?Math.min(current,.86):current;
     if(current===ratio)return;
     renderer.setPixelRatio(ratio);composer.setPixelRatio(ratio);resize();
   }
   renderer.setAnimationLoop(now=>{
-    adaptQuality(now-last);
-    const dt=Math.min(.06,(now-last)/1000);last=now;
+    if(!studio.modal())adaptQuality(now-last);
+    last=now;
+    // Keep the camera and DOM pointer live even when the 3D scene is still.
+    const aiming=phoneCamera&&guide.selecting();
+    const skip=!needsPaint&&(studio.modal()||(aiming&&(limited||now-lastPaint<32)));
+    const pixels=renderer.domElement.height;
+    guide.frame(now,pixels,skip);
+    if(skip)return;
+    const dt=Math.min(.06,(now-lastPaint)/1000);lastPaint=now;needsPaint=false;
     if(moving&&grab===null&&!guide.isPaused()&&!effects?.isAimed())angle+=dt*2*Math.PI/cfg.orbitSeconds;
     const focus=effects?.nearSeed()||0;seedFocus+=(focus-seedFocus)*(1-Math.exp(-dt*4.8));
     const distance=T.MathUtils.lerp(cfg.distance,3.35,seedFocus);
     camera.position.set(Math.sin(angle)*distance,T.MathUtils.lerp(cfg.eye,.56,seedFocus),Math.cos(angle)*distance);
     camera.lookAt(0,T.MathUtils.lerp(cfg.target,.53,seedFocus),0);
-    const pixels=renderer.domElement.height;
-    guide.frame(now,pixels);effects?.orbit(now/1000,dt,camera,guide.isPaused());
+    effects?.orbit(now/1000,dt,camera,guide.isPaused());
     studio.photos.update(effects?.gifts,camera);
     night(guide.isPaused()||still.matches?0:dt,pixels,now<snowUntil,effects?.surface,studio.params);
     composer.render();document.body.dataset.ready='true';

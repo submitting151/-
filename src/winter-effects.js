@@ -218,11 +218,12 @@ export function createEffects(scene,model){
         sparkFlight.dot(g.position.x+.16,g.position.y+.43*g.scale.y,g.position.z,.24,ivory,tw,1.6)}
     }
     flock(camera,gifts,active?step:-1,stageAge,starClock,pixels,spreadAge);
-    sparkFlight.end();outline.visible=hover>=0&&gifts[hover].visible;
+    sparkFlight.end();outline.visible=!handHover&&hover>=0&&gifts[hover].visible;
     if(outline.visible){outline.position.copy(gifts[hover].position);outline.position.y+=.20;outline.quaternion.copy(camera.quaternion)}
   }
   const ray=new T.Raycaster(),center=new T.Vector3(),projected=new T.Vector3();
-  function pick(x,y,camera,w,h,gesture=false){
+  let handHover=false;
+  function pick(x,y,camera,w,h,gesture=false,marker){
     let nearest=-1,best=Infinity;
     for(const [i,g] of gifts.entries()){
       if(!g.visible||g.scale.x<.12)continue;
@@ -235,8 +236,12 @@ export function createEffects(scene,model){
       const dir=center.clone().sub(camera.position);ray.set(camera.position,dir.clone().normalize());ray.far=dir.length()-.25;
       if(active&&step<5&&crown[0]?.visible&&ray.intersectObjects(crown.filter(o=>o.name.startsWith('Crown')),false).length)continue;
       nearest=i;best=score;
+      if(marker){
+        marker.x=(projected.x*.5+.5)*w;marker.y=(.5-projected.y*.5)*h;
+        marker.size=Math.round(clamp(h*.112*g.scale.x,46,104));
+      }
     }
-    hover=nearest;return nearest;
+    handHover=gesture;hover=nearest;return nearest;
   }
   function stage(n,t){
     if(n===1)landedAt=t+.65;

@@ -12,8 +12,8 @@ export function previewPoint(p,aspect,full){
 
 // Padding gives the detector room for the wrist box when the hand fills the frame.
 // Normalize all coordinates back to the original video, including z in width units.
-export function sensorFrame(w,h,padded=true){
-  const scale=Math.min(1,480/Math.max(w,h));
+export function sensorFrame(w,h,padded=true,short=false){
+  const scale=Math.min(1,(short?352:480)/Math.max(w,h));
   const width=Math.round(w*scale),height=Math.round(h*scale);
   const pad=padded?Math.round(Math.max(width,height)*.11):0;
   const W=width+2*pad,H=height+2*pad;
@@ -27,11 +27,11 @@ export function createPhoneInput(){
   const surface=document.createElement('canvas');
   const ctx=surface.getContext('2d',{alpha:false,willReadFrequently:true});
   let frame,key;
-  return (video,padded)=>{
+  return (video,padded,short)=>{
     const w=video.videoWidth,h=video.videoHeight;
-    const next=w+'x'+h+'/'+padded;
+    const next=w+'x'+h+'/'+padded+'/'+short;
     if(next!==key){
-      frame=sensorFrame(w,h,padded);key=next;
+      frame=sensorFrame(w,h,padded,short);key=next;
       surface.width=frame.W;surface.height=frame.H;
       ctx.fillStyle='#777';ctx.fillRect(0,0,frame.W,frame.H);
     }

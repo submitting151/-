@@ -46,7 +46,7 @@ export function createGuide(fx,extra){
   const dots=Array.from({length:6},(_,i)=>{const e=document.createElement('i');$('#dots').append(e);return e});
   let active=false,auto=false,paused=false,step=0,clock=0,gate=0,lastWall=null;
   let cameraState='off',stream=null,tracker=null,epoch=0,pending=null,previous=[],lastVideo=-1;
-  let videoCallback=null,lastVideoCallback=-Infinity,cadence=1/30;
+  let videoCallback=null,lastVideoCallback=-Infinity,cadence=1/30,newFrame=false,capturedAt=0;
   let holdAt=null,fist=null,lastResult=0,firstFrame=false,showingTransition=false;
   let emptySince=null,resetDue=false,reacquired=false;
   const setStatus=s=>{if(status.textContent!==s)status.textContent=s};
@@ -122,7 +122,7 @@ export function createGuide(fx,extra){
   function stopCamera(){
     ++epoch;
     if(videoCallback!==null)video.cancelVideoFrameCallback?.(videoCallback);
-    videoCallback=null;lastVideoCallback=-Infinity;cadence=1/30;
+    videoCallback=null;lastVideoCallback=-Infinity;cadence=1/30;newFrame=false;
     stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;
     const oldTracker=tracker,job=pending;tracker=null;pending=null;
     if(oldTracker)Promise.resolve(job).catch(()=>{}).then(()=>oldTracker.close()).catch(()=>{});
@@ -171,6 +171,7 @@ export function createGuide(fx,extra){
         if(input&&(input.w!==video.videoWidth||input.h!==video.videoHeight))return;
         const checked=checkLandmarks(input?input.restore(r):r);
         checked.engine=tracker.engine||'hands';
+        checked.processingMs=Math.round(now*1000-capturedAt);
         process(checked,lastResult);
       });
       pending=tracker.initialize();await pending;if(epoch!==id)return;
@@ -305,23 +306,30 @@ export function createGuide(fx,extra){
   // Submit the most recent camera frame before the next 3D render. Never
   // queue stale frames behind a slow inference, including during a reset.
   function trackLatest(fresh=false){
-    if(cameraState!=='live'||pending||paused||document.hidden||video.readyState<2||
+    if(cameraState!=='live'||paused||document.hidden||video.readyState<2||
        !video.videoWidth||!video.videoHeight||(!fresh&&video.currentTime===lastVideo))return;
+    if(pending){newFrame=true;return}
+    newFrame=false;
     const id=epoch,current=tracker;
     lastVideo=video.currentTime;configurePreview();
     pending=Promise.resolve().then(async()=>{
       if(resetDue){resetDue=false;await current.reset()}
       if(id!==epoch)return;
-      input=phoneInput?phoneInput(video,padded):null;
+      capturedAt=performance.now();
+      input=phoneInput?phoneInput(video,padded,step>=5||studio.modal()):null;
       await current.send({image:input?.image??video});
-    }).catch(()=>fallback(id,'手部追踪中断')).finally(()=>{if(id===epoch)pending=null});
+    }).catch(()=>fallback(id,'手部追踪中断')).finally(()=>{
+      if(id!==epoch)return;
+      pending=null;
+      if(newFrame)trackLatest(true);
+    });
   }
-  function frame(now,pixels){
+  function frame(now,pixels,skipPaint=false){
     if(!active)return;
     const wall=now/1000;
     if(lastWall!==null&&!paused&&!studio.modal()&&!document.hidden)clock+=Math.max(0,wall-lastWall);
     if(landAt!==null&&clock>=landAt){sound("land");landAt=null}
-    lastWall=wall;fx.frame(clock,pixels);
+    lastWall=wall;if(!skipPaint)fx.frame(clock,pixels);
     if(showingTransition&&clock>=gate){ui();setStatus(auto?'自动演示中':cameraState==='live'?'可以做下一个手势了。':'可按按钮触发下一幕。')}
     if(step>=5){
       if(gather.disabled&&!paused&&clock>=blockedUntil)setStatus(isSpread?'握拳可收回星光':'张开手掌可再次散开');
@@ -339,6 +347,7 @@ export function createGuide(fx,extra){
     if(!active)start(true);
     paused=false;auto=false;clearRecognition();step=n;isSpread=true;blockedUntil=0;cue(n);fx.stage(n,clock);gate=clock+durations[n-1];
     studio.event('preview',{stage:n});setStatus('调试预览 · 可重复播放');ui();
-  },isPaused:()=>active&&paused||studio.modal()};
+  },selecting:()=>active&&step>=5&&clock>=gate&&clock>=blockedUntil&&studio.aiming(),
+    isPaused:()=>active&&paused||studio.modal()};
 }
 

@@ -18,6 +18,18 @@ export function giftStudio({pick,unhover,adjust,jump,beginTracking}){
   const photos=photoStars(open);
   const mailbox=letters(initial,cleanPage,download,open,photos.set);
   const dialog=$('#letter'),editor=$('#wish-editor'),cursor=$('#hand-dot');
+  const focus=$('#gift-focus'),target={x:0,y:0,size:0};
+  function pointCursor(x,y,state,reading=false){
+    cursor.style.transform='translate3d('+x*100+'vw,'+y*100+(reading?'vh':'svh')+',0)';
+    if(cursor.dataset.state!==state)cursor.dataset.state=state;
+    if(cursor.hidden)cursor.hidden=false;
+  }
+  function markGift(on){
+    if(!on){if(!focus.hidden)focus.hidden=true;return}
+    focus.style.setProperty('--box',target.size+'px');
+    focus.style.transform='translate3d('+target.x+'px,'+target.y+'px,0)';
+    if(focus.hidden)focus.hidden=false;
+  }
   const tap=createIndexTap();
   let openSince=null,opened=0,aimId=null;
   let lastSeen=-Infinity,aimPalm=null,palmCloseAt=null,lastOver=-Infinity;
@@ -34,13 +46,13 @@ export function giftStudio({pick,unhover,adjust,jump,beginTracking}){
   const event=(type,detail={})=>{if(recording)log.events.push({ms:Math.round(performance.now()-log.origin),type,...detail})};
   function open(i,photo=false){
     if(i<0||dialog.open)return;
-    dialog.classList.toggle("memory",photo);mailbox.show(i);dialog.showModal();opened=performance.now();openSince=null;
-    tap.reset();resetPinch();cursor.hidden=true;dialog.append(cursor);sound(photo?'land':'open');event(photo?'photo-view':'gift-open',{gift:i+1});
+    clearAim();dialog.classList.toggle("memory",photo);mailbox.show(i);dialog.showModal();opened=performance.now();
+    dialog.append(cursor);sound(photo?'land':'open');event(photo?'photo-view':'gift-open',{gift:i+1});
   }
   dialog.onclose=()=>{sound('close');$('#wtools').append(cursor);cursor.hidden=true;$('#close-wish').classList.remove('hand-over');clearAim();event('gift-close')};
   const closeButton=$('#close-wish');
   function clearAim(){
-    tap.reset();
+    tap.reset();markGift(false);
     cursor.hidden=true;aimId=null;aimPalm=null;lastSeen=-Infinity;
     gestureInfo=null;resetPinch();unhover();closeButton.classList.remove('hand-over');
   }
@@ -48,6 +60,7 @@ export function giftStudio({pick,unhover,adjust,jump,beginTracking}){
     const reading=dialog.open;
     if(reading&&!editor.hidden){clearAim();return true}
     if(reading&&performance.now()-opened>470&&hands.some(h=>h.treeOpen)){
+      cursor.hidden=true;
       palmCloseAt??=t;
       if(t-palmCloseAt>.34){event('palm-close');dialog.close();palmCloseAt=null}
       return true;
@@ -64,28 +77,28 @@ export function giftStudio({pick,unhover,adjust,jump,beginTracking}){
        Math.hypot(aimPalm.x-hand.palm.x,aimPalm.y-hand.palm.y)>.95*hand.len))clearAim();
     aimId=hand.id;if(reading||hand.aiming)lastSeen=t;aimPalm=hand.palm;
     const {x,y}=previewPoint(hand.tip,ar,phoneCamera);
-    cursor.hidden=false;cursor.style.left=x*100+'vw';cursor.style.top=y*100+'%';
     if(reading){
       const gap=Math.hypot(hand.p[4].x-hand.tip.x,hand.p[4].y-hand.tip.y)/hand.len;
       const clicked=hand.visible(hand.p[4])&&pinchEdge(gap);
       gestureInfo={gapPalm:+gap.toFixed(3),armed,clicked,reading};
       const b=closeButton.getBoundingClientRect(),px=x*innerWidth,py=y*innerHeight;
       const over=px>=b.left-25&&px<=b.right+25&&py>=b.top-22&&py<=b.bottom+22;
+      pointCursor(x,y,over?'ready':'free',true);
       closeButton.classList.toggle('hand-over',over);
-      cursor.style.background=over?'#ffcf79b5':'#42665e55';
-      if(performance.now()-opened<280)return true;
+      if(performance.now()-opened<200)return true;
       if(over){openSince??=t;lastOver=t}
       else if(t-lastOver>.13)openSince=null;
-      if(clicked||(over&&t-openSince>=.40)){
+      if(clicked||(over&&t-openSince>=.26)){
         event('finger-close',{method:clicked?'pinch':'dwell'});dialog.close();
       }
       return true;
     }
-    const photo=photos.hit(x,y);
-    const hit=tap.update(hand,photo>=0?photo+100:pick(x,y,true),t);
+    const photo=photos.hit(x,y,target);
+    if(photo>=0)unhover();
+    const hit=tap.update(hand,photo>=0?photo+100:pick(x,y,true,target),t);
     gestureInfo=hit?{...hit,gift:hit.gift%100+1,photo:hit.gift>=100,reading}:null;
-    cursor.style.background=hit?.ready?'#fff2bc':hit?'#ffc776bc':'#ffe1a62b';
     if(hit?.method){event('index-tap',gestureInfo);open(hit.gift%100,hit.gift>=100);return true}
+    pointCursor(x,y,hit?.ready?'ready':hit?'target':'free');markGift(!!hit);
     return true;
   }
   $('#lab-open').onclick=()=>{
@@ -122,7 +135,7 @@ export function giftStudio({pick,unhover,adjust,jump,beginTracking}){
   };
   function sample(r,t,w,h,stage,ids){
     if(recording){
-      log.frames.push({ms:Math.round(t*1000-log.origin),stage,input:[w,h],engine:r.engine,rejected:r.rejected,
+      log.frames.push({ms:Math.round(t*1000-log.origin),stage,input:[w,h],engine:r.engine,rejected:r.rejected,processingMs:r.processingMs,
         landmarks:(r.multiHandLandmarks||[]).map(hand=>hand.map(p=>[p.x,p.y,p.z??0].map(v=>+v.toFixed(5)))),
         pinch:stage===6&&gestureInfo?.reading?gestureInfo:null,
         tap:stage===6&&!gestureInfo?.reading?gestureInfo:null,
@@ -130,10 +143,10 @@ export function giftStudio({pick,unhover,adjust,jump,beginTracking}){
       if(log.frames.length>=24000)stopRecording();
     }
     if(t-lastPaint>.2){lastPaint=t;if(recording)recUI();
-      $('#readout').textContent='可见手 '+ids.length+'　输入 '+w+' × '+h+'　'+r.engine+'\n'+
+      $('#readout').textContent='可见手 '+ids.length+'　输入 '+w+' × '+h+'　'+r.engine+'\n识别用时 '+r.processingMs+' ms　'+
         ([2,4].includes(stage)?(lastDiag.reason||'等待画圈')+'　'+Math.round((lastDiag.progress||0)*100)+'%':'当前幕 '+stage);
     }
   }
-  return {aim,open,photos,clearAim,settings,params,sample,event,modal:()=>dialog.open,diagnose:d=>{lastDiag=d},
+  return {aim,open,photos,clearAim,settings,params,sample,event,modal:()=>dialog.open,aiming:()=>!cursor.hidden&&!dialog.open,diagnose:d=>{lastDiag=d},
     camera(state){camera=state;if(state==='off'){clearAim();stopRecording()}},close(){if(dialog.open)dialog.close();clearAim()}};
 }

@@ -23,8 +23,8 @@ export function createIndexTap(){
       const dx=Math.abs(x-a.x)/scale,down=(y-a.y)/scale;
       if(dx>.16||down<-.10||down>.42)continue;
       const bend=(now.dy-a.dy)/scale,forward=(a.dz-now.dz)/scale;
-      const method=bend>=(settled?.048:.085)&&down>=.026?'bend':
-        forward>=(settled?.069:.11)&&dx<.115?'poke':
+      const method=bend>=(settled?.044:.066)&&down>=.024?'bend':
+        forward>=(settled?.062:.09)&&dx<.115?'poke':
         settled&&down>=.12&&dx<.08&&t-a.t<.15&&i>=2&&
         Math.hypot(a.x-history[i-2].x,a.y-history[i-2].y)<.085*scale?'down':null;
       if(method){

@@ -59,9 +59,11 @@ export function photoStars(open){
       node.style.setProperty('--angle',Math.atan2(y-item.y,x-item.x)+'rad');
     }
   }
-  function hit(x,y){
+  function hit(x,y,target){
     if(container.hidden)return -1;
-    for(const [i,f] of frames)if(Math.abs(x*innerWidth-f.x)<f.size*.57&&Math.abs(y*innerHeight-f.y)<f.size*.64)return i;
+    for(const [i,f] of frames)if(Math.abs(x*innerWidth-f.x)<f.size*.57&&Math.abs(y*innerHeight-f.y)<f.size*.64){
+      Object.assign(target,{x:f.x,y:f.y,size:f.size+18});return i;
+    }
     return -1;
   }
   return {set,update,hit};

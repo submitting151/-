@@ -88,7 +88,8 @@ test('a small bend or forward tap selects the aimed present without a dwell time
     const hit=method==='bend'?sample(.068,.055,0,-1):sample(.068,0,-.08);
     assert.equal(hit.method,method);assert.equal(hit.gift,3);
   }
-  sample(0);assert.equal(sample(.034,.09).method,'bend');
+  sample(0);assert.equal(sample(.034,.07).method,'bend');
+  sample(0);assert.equal(sample(.034,0,-.095).method,'poke');
   for(let k=0;k<50;k++)assert.equal(sample(k*.04,.016*Math.sin(k)).method,null);
 });
 test('one turn on a small consistent motion, no repeats while held',()=>{
@@ -101,8 +102,9 @@ test('one turn on a small consistent motion, no repeats while held',()=>{
 });
 
 test('phone detector padding round-trips across orientations, including fingertip depth',()=>{
-  for(const [w,h] of [[360,640],[1280,720],[480,640]]){
-    const f=sensorFrame(w,h);
+  for(const [w,h] of [[360,640],[1280,720],[480,640]])for(const short of [true,false]){
+    const f=sensorFrame(w,h,true,short);
+    assert.equal(Math.max(f.width,f.height),short?352:480);
     const p={x:(.27*f.width+f.pad)/f.W,y:(.11*f.height+f.pad)/f.H,z:-.08*f.width/f.W};
     const restored=f.restore({multiHandLandmarks:[[p]]}).multiHandLandmarks[0][0];
     const tip=previewPoint({...restored,x:restored.x*w/h},w/h,true);
